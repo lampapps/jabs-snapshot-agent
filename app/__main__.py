@@ -283,7 +283,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("jobs", _cmd_jobs, "list jobs with their next and last run")
     job = add("job", _cmd_job_usage, "create a job file, or give existing ones a job id")
     job_sub = job.add_subparsers(dest="job_command", metavar="command")
-    job_new = job_sub.add_parser("new", help="create config/jobs/NAME.yaml from the template with a new job id")
+    job_new = job_sub.add_parser("new", help="create config/jobs/NAME.yaml from the full template with a new job id")
     job_new.set_defaults(func=_cmd_job_new)
     job_new.add_argument("name", help="letters, digits, . _ and -")
     job_adopt = job_sub.add_parser(

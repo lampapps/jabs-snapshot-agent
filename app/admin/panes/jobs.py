@@ -93,7 +93,7 @@ class JobsPane(Pane):
         elif rows:
             note.update(f"{len(rows)} job(s). Dry run (d) tests a job without saving anything; Back up now (b) runs it for real.")
         else:
-            note.update(f"No jobs yet. Press n to create one from the template in {settings.JOBS_DIR}.")
+            note.update(f"No jobs yet. Press n to create one from a template in {settings.JOBS_DIR}.")
 
     # ---------------------------------------------------------------- actions
 
@@ -135,17 +135,26 @@ class JobsPane(Pane):
         await self.reload()
 
     async def do_new(self) -> None:
+        templates = await asyncio.to_thread(ops.list_templates)
+        if not templates:
+            await self.admin.error(f"There are no templates in {settings.CONFIG_DIR / ops.TEMPLATES_DIR}. Restore the "
+                                   "directory from the repository (git checkout -- config/templates).")
+            return
+        template = await self.admin.pick(
+            "New job: choose a template", [(f"{entry['name']}: {entry['description']}", entry["name"]) for entry in templates])
+        if template is None:
+            return
         fields = [{"key": "name", "label": "Job name", "kind": "text",
-                   "help": "Letters, digits, . _ and -. It becomes config/jobs/<name>.yaml, created from the template "
-                           "with a new job id and its schedule disabled."}]
+                   "help": f"Letters, digits, . _ and -. It becomes config/jobs/<name>.yaml, created from the "
+                           f"'{template}' template with a new job id and its schedule disabled."}]
 
         def submit(values: dict):
-            return ops.new_job(values["name"])
+            return ops.new_job(values["name"], template)
 
         path = await self.admin.form("New job", fields, submit, "Create")
         if path is None:
             return
-        audit("job file created", file=path.name)
+        audit("job file created", file=path.name, template=template)
         entry = editing.entry_for_path(path)
         await self.reload()
         if entry is not None:

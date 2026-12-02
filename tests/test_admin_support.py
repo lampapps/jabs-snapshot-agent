@@ -171,10 +171,15 @@ class TestChecks:
         write_job(home, "b")
         assert [e["label"] for e in checks.managed_files()][3:] == ["jobs/a.yaml", "jobs/b.yaml"]
 
+    def write_template(self, name, description=None, job_name="example"):
+        folder = settings.CONFIG_DIR / "templates"
+        folder.mkdir(exist_ok=True)
+        head = f"# Template: {description}\n" if description else ""
+        (folder / f"{name}.yaml").write_text(
+            f'{head}job_id: "{config.NIL_JOB_ID}"\njob_name: "{job_name}"\npaths: ["/p"]\n')
+
     def test_new_job_files_come_from_the_template_with_the_name_and_a_fresh_id(self, home):
-        (settings.CONFIG_DIR / "templates").mkdir()
-        (settings.CONFIG_DIR / "templates" / "job.yaml").write_text(
-            f'job_id: "{config.NIL_JOB_ID}"\njob_name: "example"\npaths: ["/p"]\n')
+        self.write_template("full")
         path = ops.new_job("photos")
         assert path == settings.JOBS_DIR / "photos.yaml"
         job = config.load_job(path, config.load_config()) if write_config(home) is None else None
@@ -183,6 +188,32 @@ class TestChecks:
         assert config.load_job(other, config.load_config()).job_id != job.job_id
         with pytest.raises(ValueError, match="already exists"):
             ops.new_job("photos")
+
+    def test_a_named_template_is_used(self, home):
+        self.write_template("full")
+        self.write_template("minimal")
+        (settings.CONFIG_DIR / "templates" / "minimal.yaml").write_text(
+            f'job_id: "{config.NIL_JOB_ID}"\njob_name: "example"\npaths: ["/only-minimal"]\n')
+        assert "/only-minimal" in ops.new_job("a", "minimal").read_text()
+        assert "/only-minimal" not in ops.new_job("b").read_text()  # the default is the full template
+
+    @pytest.mark.parametrize("template", ["nope", "../config", "full.yaml", ""])
+    def test_an_unknown_template_is_refused_and_nothing_is_written(self, home, template):
+        self.write_template("full")
+        with pytest.raises(ValueError, match="unknown template"):
+            ops.new_job("a", template)
+        assert not list(settings.JOBS_DIR.glob("*.yaml"))
+
+    def test_templates_are_listed_by_name_with_their_description(self, home):
+        self.write_template("minimal", "Only the basics")
+        self.write_template("full")
+        (settings.CONFIG_DIR / "templates" / "notes.txt").write_text("not a template")
+        listed = ops.list_templates()
+        assert [(t["name"], t["description"]) for t in listed] == [("full", "full"), ("minimal", "Only the basics")]
+        assert listed[0]["path"] == settings.CONFIG_DIR / "templates" / "full.yaml"
+
+    def test_no_templates_directory_means_an_empty_list(self, home):
+        assert ops.list_templates() == []
 
     @pytest.mark.parametrize("name", ["", "bad name", "../x", "-lead", "x" * 70])
     def test_new_job_names_are_validated(self, home, name):

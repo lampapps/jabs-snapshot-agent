@@ -49,7 +49,7 @@ The [admin console](admin-console.md) page lists every tab.
 
 1. **Configure** (tab `3` Files). Select `.env` and press `e` to edit it in your system editor: set `RESTIC_PASSWORD` or `RESTIC_PASSWORD_FILE` and, if you want them, the SMTP login, `JABS_DASHBOARD_URL` and `JABS_AGENT_KEY` (register the agent on the dashboard host with `.venv/bin/python -m app agent add NAME`). Do the same for `config.yaml`: `repo_path`, retention and email. The files document themselves, so leave what you do not need. The console checks each file when you close the editor and offers to revert a mistake.
 
-2. **Add your jobs** (tab `1` Jobs). Press `n` to create one from the template (it gets its own job id) and open it in the editor, or `e` to edit the example job. Set the paths to back up and enable a schedule. Job files from before 0.6.0 have no id: press `i` (or run `.venv/bin/python -m app job adopt`) once to give them one.
+2. **Add your jobs** (tab `1` Jobs). A new install has no jobs. Press `n`, choose a template (`minimal` has only a name, the paths and a schedule; `full` lists every setting with comments), give the job a name, and the new file opens in the editor with its own job id. Set the paths to back up and enable a schedule. Job files from before 0.6.0 have no id: press `i` (or run `.venv/bin/python -m app job adopt`) once to give them one.
 
 3. **Create the repository** (tab `2` Repository): press `i`.
 
@@ -78,7 +78,7 @@ cd /opt/jabs-snapshot-agent
 sudo deploy/install.sh --wrapper-only     # the jabs-snapshot-agent command
 ```
 
-`setup.sh` creates the virtual environment, installs the dependencies, copies the example `config/config.yaml`, `config/common_exclude.yaml`, `.env` and an example job (never overwriting existing files), and copies the old `config/global.yaml` to `config/config.yaml` once if it finds one. It refuses to run as root, because root-owned files would stop the service from writing its own data. If `python3` is older than 3.11, choose another interpreter: `PYTHON=python3.11 ./setup.sh` (needs `python3.11-venv`).
+`setup.sh` creates the virtual environment, installs the dependencies, copies the example `config/config.yaml`, `config/common_exclude.yaml` and `.env` (never overwriting existing files), and copies the old `config/global.yaml` to `config/config.yaml` once if it finds one. It creates no job; see [Job templates](configuration.md#job-templates). It refuses to run as root, because root-owned files would stop the service from writing its own data. If `python3` is older than 3.11, choose another interpreter: `PYTHON=python3.11 ./setup.sh` (needs `python3.11-venv`).
 
 ## What `deploy/install.sh` does
 

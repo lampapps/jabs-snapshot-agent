@@ -30,7 +30,7 @@ Run as `jabs-snapshot-agent <command>` (or `.venv/bin/python -m app <command>` f
 | `restore SNAPSHOT TARGET [--path P]` | Restore a snapshot, or one path of it, into TARGET |
 | `find [QUERY]` | Search all snapshots for a file by partial, case-insensitive name |
 | `jobs` | Each job's next scheduled run and last result |
-| `job new NAME` | Create `config/jobs/NAME.yaml` from the template with a new job id and its schedule disabled |
+| `job new NAME` | Create `config/jobs/NAME.yaml` from the `full` template with a new job id and its schedule disabled (the console's New job lets you choose any template) |
 | `job adopt [FILE ...]` | Give job files that have no `job_id` one (every file in `config/jobs` by default); needed once after upgrading from 0.5 |
 | `testmail` | Send a test email with the SMTP settings |
 | `report-storage [--print]` | Measure and report storage now |

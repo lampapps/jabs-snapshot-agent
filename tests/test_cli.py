@@ -125,7 +125,7 @@ class TestJobCommands:
     def test_job_new_creates_a_file_with_its_own_id(self, home, capsys):
         write_config(home)
         (home / "config" / "templates").mkdir()
-        (home / "config" / "templates" / "job.yaml").write_text(
+        (home / "config" / "templates" / "full.yaml").write_text(
             'job_id: "00000000-0000-4000-8000-000000000000"\njob_name: "example"\npaths: [/p]\n')
         assert main("job", "new", "photos") == 0
         assert "photos.yaml" in capsys.readouterr().out

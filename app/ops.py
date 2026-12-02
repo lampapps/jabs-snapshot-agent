@@ -142,22 +142,44 @@ def jobs_overview(cfg: Config, now: Optional[datetime] = None) -> tuple:
 
 
 JOB_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-TEMPLATE = Path("templates") / "job.yaml"
+TEMPLATES_DIR = Path("templates")
+DEFAULT_TEMPLATE = "full"
+_TEMPLATE_LINE = re.compile(r"^#\s*Template:\s*(.+?)\s*$")
 _JOB_ID_LINE = re.compile(r"^job_id\s*:\s*[\"']?([^\"'#\s]*)[\"']?\s*(#.*)?$", re.MULTILINE)
 _ID_COMMENT = "# Identifies this job on the dashboard and in the agent's state. Never edit or copy it."
 
 
-def new_job(name: str) -> Path:
-    """Create config/jobs/NAME.yaml from the template, with a fresh job id and its schedules disabled."""
+def list_templates() -> list:
+    """[{name, description, path}] for each config/templates/*.yaml, by name. The description is the file's
+    `# Template: ...` line (the file name when it has none)."""
+    folder = settings.CONFIG_DIR / TEMPLATES_DIR
+    found = []
+    for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
+        description = path.stem
+        try:
+            for line in path.read_text(encoding="utf-8").splitlines()[:15]:
+                match = _TEMPLATE_LINE.match(line)
+                if match:
+                    description = match.group(1)
+                    break
+        except OSError:
+            continue
+        found.append({"name": path.stem, "description": description, "path": path})
+    return found
+
+
+def new_job(name: str, template: str = DEFAULT_TEMPLATE) -> Path:
+    """Create config/jobs/NAME.yaml from a template (by name, see list_templates), with a fresh job id."""
     if not JOB_NAME_PATTERN.match(name):
         raise ValueError("a job name uses letters, digits, '.', '_' and '-' (up to 64 characters)")
     target = settings.JOBS_DIR / f"{name}.yaml"
     if target.exists():
         raise ValueError(f"{target.name} already exists")
-    template = settings.CONFIG_DIR / TEMPLATE
-    if not template.exists():
-        raise ValueError(f"the template {template} is missing")
-    text = template.read_text(encoding="utf-8").replace('"example"', f'"{name}"')
+    templates = {entry["name"]: entry["path"] for entry in list_templates()}
+    if template not in templates:
+        available = ", ".join(sorted(templates)) or "none"
+        raise ValueError(f"unknown template '{template}' in {settings.CONFIG_DIR / TEMPLATES_DIR} (available: {available})")
+    text = templates[template].read_text(encoding="utf-8").replace('"example"', f'"{name}"')
     text = text.replace(config.NIL_JOB_ID, str(uuid.uuid4()))
     settings.JOBS_DIR.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")

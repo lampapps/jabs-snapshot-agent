@@ -1,12 +1,13 @@
 # =============================================================================
-# JABS Snapshot Agent job
+# Template: Every setting a job can have, each explained
 # =============================================================================
-# Use `python -m app job new NAME` (or the admin console's New job): it copies
-# this file to config/jobs/NAME.yaml, fills in the name and gives the job its
-# id. Every setting a job can have is listed here; the uncommented ones are the
-# minimum. Settings that also exist in config.yaml are overrides: leave them
-# commented out to use the global value, and see config.example.yaml for what
-# each one means.
+# The admin console's New job copies a template to config/jobs/NAME.yaml, fills
+# in the name and gives the job its id (`python -m app job new NAME` does the
+# same with this template). From a shell, copy the file yourself, set job_name
+# and run `python -m app job adopt` to give the copy its id. Every setting a job
+# can have is listed here; the uncommented ones are the minimum. Settings that
+# also exist in config.yaml are overrides: leave them commented out to use the
+# global value, and see config.example.yaml for what each one means.
 
 # Identifies this job on the dashboard and in the agent's state, so the job can
 # be renamed without losing its history. Never edit or copy it: a copied job

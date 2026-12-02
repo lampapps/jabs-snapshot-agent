@@ -1,0 +1,22 @@
+# =============================================================================
+# Template: Only what a job needs to work: a name, the paths and a schedule
+# =============================================================================
+# Everything else comes from config.yaml. See full.yaml for every setting a job
+# can override (retention, repository, restic options, excludes, tags).
+
+# Identifies this job on the dashboard and in the agent's state. Never edit or
+# copy it (a copied job file needs its own id: delete the line and run
+# `python -m app job adopt`).
+job_id: "00000000-0000-4000-8000-000000000000"
+
+# Name shown in the console and on the dashboard.
+job_name: "example"
+
+# One or more paths to back up into a single snapshot.
+paths:
+  - "/path/to/back/up"
+
+# When to run, as a 5-field cron expression. Set enabled to true to start.
+schedules:
+  - cron: "0 3 * * *"    # 3:00 AM daily
+    enabled: false

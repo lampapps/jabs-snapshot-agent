@@ -317,11 +317,27 @@ class TestJobs:
             time.sleep(0.1)
         pytest.fail("the child process was left running")
 
-    def test_new_job_creates_the_file_from_the_template_and_opens_the_editor(self, two_jobs, monkeypatch):
-        template = settings.CONFIG_DIR / "templates"
-        template.mkdir()
-        (template / "job.yaml").write_text(
-            'job_id: "00000000-0000-4000-8000-000000000000"\njob_name: "example"\npaths: ["/p"]\ntags: ["example"]\n')
+    @staticmethod
+    def write_templates(**bodies):
+        """Write config/templates/NAME.yaml for each keyword; a body is the `paths` value."""
+        folder = settings.CONFIG_DIR / "templates"
+        folder.mkdir(exist_ok=True)
+        for name, path in bodies.items():
+            (folder / f"{name}.yaml").write_text(
+                f'# Template: The {name} one\njob_id: "00000000-0000-4000-8000-000000000000"\njob_name: "example"\n'
+                f'paths: ["{path}"]\n')
+
+    @staticmethod
+    async def choose_template(pilot, app, name):
+        await wait_dialog(pilot, app, "New job: choose a template")
+        options = app.screen.query_one("#options", OptionList)
+        labels = [str(options.get_option_at_index(i).prompt) for i in range(options.option_count)]
+        options.highlighted = next(i for i, label in enumerate(labels) if label.startswith(f"{name}:"))
+        options.action_select()
+        return labels
+
+    def test_new_job_offers_the_templates_then_creates_the_file_and_opens_the_editor(self, two_jobs, monkeypatch):
+        self.write_templates(full="/from-full", minimal="/from-minimal")
         opened = []
 
         async def run_editor(self, path):
@@ -329,20 +345,69 @@ class TestJobs:
             return 0
 
         monkeypatch.setattr(AdminApp, "run_editor", run_editor)
+        listed = []
 
         async def scenario(app, pilot):
             await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
             pane_button(app, JobsPane, "new").press()
+            listed.extend(await self.choose_template(pilot, app, "minimal"))
             await wait_dialog(pilot, app, "New job")
+            assert "'minimal' template" in dialog_text(app)
             fill(app, name="gamma")
             await press(pilot, app, "save")
             await wait_for(pilot, lambda: opened)
             await wait_for(pilot, lambda: len(table_rows(app, "jobs-table")) == 3)
 
         drive(scenario)
+        assert listed == ["full: The full one", "minimal: The minimal one"]
         text = (settings.JOBS_DIR / "gamma.yaml").read_text()
         assert 'job_name: "gamma"' in text and "00000000-0000" not in text and "job_id:" in text
+        assert "/from-minimal" in text and "/from-full" not in text
         assert opened == [settings.JOBS_DIR / "gamma.yaml"]
+
+    def test_the_picker_is_shown_even_with_a_single_template(self, two_jobs, monkeypatch):
+        self.write_templates(full="/from-full")
+
+        async def scenario(app, pilot):
+            await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
+            pane_button(app, JobsPane, "new").press()
+            assert await self.choose_template(pilot, app, "full") == ["full: The full one"]
+            await wait_dialog(pilot, app, "New job")
+
+        drive(scenario)
+
+    def test_cancelling_the_picker_creates_nothing(self, two_jobs):
+        self.write_templates(full="/p", minimal="/p")
+
+        async def scenario(app, pilot):
+            await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
+            pane_button(app, JobsPane, "new").press()
+            await wait_dialog(pilot, app, "New job: choose a template")
+            await press(pilot, app, "cancel")
+            await pilot.pause(0.2)
+            assert dialog_title(app) is None
+
+        drive(scenario)
+        assert sorted(p.name for p in settings.JOBS_DIR.glob("*.yaml")) == ["alpha.yaml", "beta.yaml"]
+
+    def test_new_job_without_templates_says_so(self, two_jobs):
+        async def scenario(app, pilot):
+            await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
+            pane_button(app, JobsPane, "new").press()
+            await wait_dialog(pilot, app, "Error")
+            assert "no templates" in dialog_text(app)
+
+        drive(scenario)
+
+    def test_a_fresh_install_has_no_jobs_and_points_at_the_templates(self, home):
+        write_config(home, "repo_path: /repo\n")
+
+        async def scenario(app, pilot):
+            await wait_for(pilot, lambda: "No jobs yet" in str(app.query_one("#jobs-note", Static).render()))
+            assert table_rows(app, "jobs-table") == []
+            assert "from a template" in str(app.query_one("#jobs-note", Static).render())
+
+        drive(scenario)
 
     def test_add_missing_ids_gives_old_job_files_an_id(self, home):
         write_config(home, "repo_path: /repo\n")
@@ -361,13 +426,12 @@ class TestJobs:
 
     @pytest.mark.parametrize("name,message", [("bad name", "letters"), ("alpha", "already exists")])
     def test_new_job_rejects_bad_or_duplicate_names(self, two_jobs, name, message):
-        (settings.CONFIG_DIR / "templates").mkdir()
-        (settings.CONFIG_DIR / "templates" / "job.yaml").write_text(
-            'job_id: "00000000-0000-4000-8000-000000000000"\njob_name: "example"\npaths: ["/p"]\n')
+        self.write_templates(full="/p")
 
         async def scenario(app, pilot):
             await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
             pane_button(app, JobsPane, "new").press()
+            await self.choose_template(pilot, app, "full")
             await wait_dialog(pilot, app, "New job")
             fill(app, name=name)
             await press(pilot, app, "save")

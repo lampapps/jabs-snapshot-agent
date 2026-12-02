@@ -51,11 +51,8 @@ copy_if_missing .env.example .env
 chmod 600 .env
 
 mkdir -p config/jobs data
-if [[ -z $(ls -A config/jobs 2>/dev/null) ]]; then
-    copy_if_missing config/templates/job.yaml config/jobs/example.yaml
-fi
 
-# Job files from before job ids (0.6.0), and the example copied above, get their id here.
+# Job files from before job ids (0.6.0) get their id here. No job is created: the console's New job offers the templates.
 .venv/bin/python -m app job adopt || true
 
 .venv/bin/python -m app config
@@ -66,6 +63,6 @@ cat <<EOT
 Next steps:
   1. Open the admin console:  .venv/bin/python -m app admin
   2. Files tab: edit config.yaml (repo_path, retention, email) and .env (restic password, optional dashboard URL and key).
-  3. Jobs tab: add a job, then Repository tab: create the repository, then dry-run the job.
+  3. Jobs tab: press n and choose a template, then Repository tab: create the repository, then dry-run the job.
   4. Service tab: install the timer (or: sudo deploy/install.sh, add --read-all to back up files you do not own).
 EOT

@@ -1,13 +1,14 @@
 import re
+import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
-from app import config
+from app import config, ops
 from app.config import ConfigError
 
-from .conftest import jid, write_config, write_job
+from .conftest import REPO_ROOT, jid, write_config, write_job
 
 
 def test_defaults_need_only_a_repo_path(home):
@@ -195,7 +196,7 @@ class TestJobs:
 
 
 class TestJobTemplate:
-    TEMPLATE = Path(__file__).resolve().parent.parent / "config" / "templates" / "job.yaml"
+    TEMPLATE = Path(__file__).resolve().parent.parent / "config" / "templates" / "full.yaml"
 
     def text(self) -> str:
         return self.TEMPLATE.read_text(encoding="utf-8")
@@ -238,3 +239,29 @@ class TestJobTemplate:
         for key in ("retention", "restic_options", "exclude"):
             merged.update(self.uncommented(key))
         config.JobFile.model_validate({"paths": ["/p"], **merged})
+
+
+SHIPPED_TEMPLATES = sorted((REPO_ROOT / "config" / "templates").glob("*.yaml"))
+
+
+class TestEveryTemplate:
+    """What `new_job` and the console's template picker rely on, for every file shipped in config/templates."""
+
+    def test_full_and_minimal_are_shipped(self):
+        assert {path.stem for path in SHIPPED_TEMPLATES} >= {"full", "minimal"}
+
+    @pytest.mark.parametrize("path", SHIPPED_TEMPLATES, ids=lambda path: path.stem)
+    def test_a_template_becomes_a_valid_job_with_its_schedules_off(self, path, home):
+        text = path.read_text(encoding="utf-8")
+        assert config.NIL_JOB_ID in text and 'job_name: "example"' in text
+        assert re.search(r"^# Template: \S", text, re.M), "add a '# Template: description' line"
+        shutil.copytree(path.parent, home / "config" / "templates")
+        write_config(home)
+        created = ops.new_job("fresh", path.stem)
+        job = config.load_job(created, config.load_config())
+        assert job.name == "fresh" and job.paths and not job.enabled_crons()
+        assert config.NIL_JOB_ID not in created.read_text()
+
+    def test_the_minimal_template_sets_only_what_a_job_needs(self):
+        data = yaml.safe_load((REPO_ROOT / "config" / "templates" / "minimal.yaml").read_text(encoding="utf-8"))
+        assert set(data) == {"job_id", "job_name", "paths", "schedules"}

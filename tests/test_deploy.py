@@ -67,6 +67,10 @@ class TestSetupScript:
         result = run(SETUP, "--bogus")
         assert result.returncode == 2 and "Usage" in result.stderr
 
+    def test_it_creates_no_job_file(self):
+        text = SETUP.read_text()
+        assert "jobs/example.yaml" not in text and "templates/" not in text
+
     def test_common_exclude_is_an_example_in_git_and_a_local_file_for_the_install(self):
         assert (REPO_ROOT / "config" / "common_exclude.example.yaml").exists()
         assert "copy_if_missing config/common_exclude.example.yaml config/common_exclude.yaml" in SETUP.read_text()
