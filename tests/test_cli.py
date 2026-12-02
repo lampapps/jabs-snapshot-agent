@@ -1,5 +1,6 @@
 import logging
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -271,12 +272,73 @@ class TestInstallScript:
         (root / "config" / "config.yaml").write_text("repo_path: /mnt/nas/repo\n")
         return root
 
-    def render(self, app_dir, *args):
+    def render(self, app_dir, *args, env=None):
         out = app_dir / "out"
         result = subprocess.run(
             [str(app_dir / "deploy" / "install.sh"), *args, "--render-only", str(out)], capture_output=True, text=True,
-            env={**os.environ, "HOME": str(app_dir)}, check=False)
+            env={**os.environ, "HOME": str(app_dir), **(env or {})}, check=False)
         return result, out
+
+    def installed_unit(self, app_dir, text):
+        units = app_dir / "installed-units"
+        units.mkdir()
+        (units / "jabs-snapshot-agent.service").write_text(text)
+        return {"JABS_UNIT_DIR": str(units)}
+
+    def test_the_default_user_is_the_owner_of_the_install(self, app_dir):
+        if os.geteuid() == 0:
+            pytest.skip("the owner would be root")
+        result, out = self.render(app_dir)
+        assert result.returncode == 0, result.stderr
+        assert f"User={pwd.getpwuid(os.getuid()).pw_name}" in (out / "jabs-snapshot-agent.service").read_text()
+
+    def test_a_rerun_keeps_the_installed_user_and_read_all(self, app_dir):
+        env = self.installed_unit(app_dir, "[Service]\nUser=svc\nAmbientCapabilities=CAP_DAC_READ_SEARCH\n")
+        result, out = self.render(app_dir, env=env)
+        service = (out / "jabs-snapshot-agent.service").read_text()
+        assert result.returncode == 0, result.stderr
+        assert "User=svc" in service and "AmbientCapabilities=CAP_DAC_READ_SEARCH" in service
+        assert "Keeping user svc" in result.stdout and "Keeping --read-all" in result.stdout
+
+    def test_flags_override_what_was_installed(self, app_dir):
+        env = self.installed_unit(app_dir, "[Service]\nUser=svc\nAmbientCapabilities=CAP_DAC_READ_SEARCH\n")
+        result, out = self.render(app_dir, "--user", "other", "--no-read-all", env=env)
+        service = (out / "jabs-snapshot-agent.service").read_text()
+        assert "User=other" in service and "CAP_DAC_READ_SEARCH" not in service
+
+    def test_the_command_is_rendered_for_this_install(self, app_dir):
+        result, out = self.render(app_dir, "--user", "jim", "--name", "snap-test")
+        assert result.returncode == 0, result.stderr
+        command = (out / "snap-test.command").read_text()
+        assert f"# JABS wrapper for {app_dir} (" in command and f'APP_DIR="{app_dir}"' in command
+        assert not any(token in command for token in ("@APP_DIR@", "@OWNER@", "@NAME@"))
+        assert subprocess.run(["sh", "-n", str(out / "snap-test.command")], check=False).returncode == 0
+
+    def test_the_command_runs_the_app_as_the_owner(self, app_dir, tmp_path):
+        if os.geteuid() == 0:
+            pytest.skip("root would need a second account")
+        result, out = self.render(app_dir, "--user", "jim")
+        assert result.returncode == 0, result.stderr
+        (app_dir / ".venv").unlink()
+        (app_dir / ".venv" / "bin").mkdir(parents=True)
+        fake = app_dir / ".venv" / "bin" / "python"
+        fake.write_text('#!/bin/sh\necho "cwd=$PWD args=$*"\n')
+        fake.chmod(0o755)
+        command = out / "jabs-snapshot-agent.command"
+        command.chmod(0o755)
+        plain = subprocess.run([str(command)], capture_output=True, text=True, check=False)
+        with_args = subprocess.run([str(command), "update", "--check"], capture_output=True, text=True, check=False)
+        assert plain.stdout.strip() == f"cwd={app_dir} args=-m app admin"
+        assert with_args.stdout.strip() == f"cwd={app_dir} args=-m app update --check"
+
+    def test_wrapper_only_needs_root_and_excludes_no_wrapper(self, app_dir):
+        result = subprocess.run([str(app_dir / "deploy" / "install.sh"), "--wrapper-only", "--no-wrapper"],
+                                capture_output=True, text=True, check=False)
+        assert result.returncode != 0 and "contradict" in result.stderr
+        if os.geteuid() != 0:
+            result = subprocess.run([str(app_dir / "deploy" / "install.sh"), "--wrapper-only"], capture_output=True,
+                                    text=True, check=False)
+            assert result.returncode != 0 and "run with sudo" in result.stderr
 
     def test_units_are_rendered_for_the_chosen_user(self, app_dir):
         result, out = self.render(app_dir, "--user", "jim", "--name", "snap-test")

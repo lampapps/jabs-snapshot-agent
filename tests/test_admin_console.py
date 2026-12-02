@@ -1,12 +1,13 @@
 """Console tests drive the real Textual app headlessly. Dialogs are filled in and buttons pressed like a user would."""
 
 import asyncio
+import getpass
 import sys
 
 import pytest
 from textual.widgets import Button, DataTable, OptionList, RichLog, Static, TabbedContent
 
-from app import config, locking, ops, restic, runner, settings, state
+from app import config, locking, ops, restic, runner, settings, state, update
 from app.admin import app as admin_app, runscreen, service
 from app.admin.app import AdminApp
 from app.admin.editor import EditorError
@@ -1019,6 +1020,120 @@ class TestService:
         async def scenario(app, pilot):
             await open_tab(pilot, "5")
             await wait_for(pilot, lambda: "--unit" in str(app.query_one("#service-note", Static).render()))
+
+        drive(scenario)
+
+    def test_without_units_the_install_button_does_a_first_install(self, home, units, monkeypatch):
+        monkeypatch.setattr(service, "detect_base", lambda override=None: None)
+        monkeypatch.setattr(service, "installed_options", lambda base: pytest.fail("nothing is installed yet"))
+
+        async def scenario(app, pilot):
+            await open_tab(pilot, "5")
+            await wait_for(pilot, lambda: "Press i to install" in str(app.query_one("#service-note", Static).render()))
+            pane_button(app, ServicePane, "install").press()
+            await wait_dialog(pilot, app, "Install jabs-snapshot-agent")
+            assert app.screen.query_one("#f-user").value == getpass.getuser()
+            assert app.screen.query_one("#f-read_all").value is False
+            await press(pilot, app, "save")
+            await wait_dialog(pilot, app, "Install the units")
+
+        drive(scenario)
+        assert units == [("install", "jabs-snapshot-agent", getpass.getuser(), False)]
+
+
+class TestUpdate:
+    INFO = {"version": "0.1.0", "commit": "abc123", "tag": "v0.1.0", "branch": "", "dirty": False, "latest": "v0.2.0",
+            "available": True}
+
+    @pytest.fixture
+    def installs(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(service, "available", lambda: True)
+        monkeypatch.setattr(service, "detect_base", lambda override=None: "jabs-snapshot-agent")
+        monkeypatch.setattr(service, "unit_status", lambda unit: {
+            "active": "active", "enabled": "enabled", "since": "-", "next": "-", "last": "-"})
+        monkeypatch.setattr(service, "installed_options", lambda base: {"user": "jim", "read_all": True})
+
+        async def run_install(self, base, user, read_all):
+            calls.append((base, user, read_all))
+            return 0
+
+        monkeypatch.setattr(AdminApp, "run_install", run_install)
+        return calls
+
+    def test_updating_runs_the_command_and_offers_to_reinstall_the_units(self, home, installs, child, monkeypatch):
+        monkeypatch.setattr(update, "check", lambda: dict(self.INFO))
+        monkeypatch.setattr(update, "deploy_changed", lambda old, new="HEAD": old == "abc123")
+
+        async def scenario(app, pilot):
+            await open_tab(pilot, "5")
+            await wait_for(pilot, lambda: table_rows(app, "units"))
+            pane_button(app, ServicePane, "update").press()
+            await wait_dialog(pilot, app, "Update")
+            assert "v0.2.0" in dialog_text(app)
+            await press(pilot, app, "ok")
+            await wait_for(pilot, lambda: "ARGS" in run_output(app))
+            await wait_for(pilot, lambda: not app.screen.query_one("#close", Button).disabled)
+            await press(pilot, app, "close")
+            await wait_dialog(pilot, app, "Reinstall the units")
+            await press(pilot, app, "ok")
+            await wait_dialog(pilot, app, "Reinstall jabs-snapshot-agent")
+            await press(pilot, app, "save")
+            await wait_for(pilot, lambda: installs == [("jabs-snapshot-agent", "jim", True)])
+
+        drive(scenario)
+        assert child == [["update", "--yes", "--no-units"]]
+
+    def test_up_to_date_says_so_and_runs_nothing(self, home, installs, child, monkeypatch):
+        monkeypatch.setattr(update, "check", lambda: {**self.INFO, "latest": "v0.1.0", "available": False})
+
+        async def scenario(app, pilot):
+            await open_tab(pilot, "5")
+            await wait_for(pilot, lambda: table_rows(app, "units"))
+            pane_button(app, ServicePane, "update").press()
+            await wait_dialog(pilot, app, "Update")
+            assert "Up to date" in dialog_text(app)
+
+        drive(scenario)
+        assert child == [] and installs == []
+
+    def test_declining_runs_nothing(self, home, installs, child, monkeypatch):
+        monkeypatch.setattr(update, "check", lambda: dict(self.INFO))
+
+        async def scenario(app, pilot):
+            await open_tab(pilot, "5")
+            await wait_for(pilot, lambda: table_rows(app, "units"))
+            pane_button(app, ServicePane, "update").press()
+            await wait_dialog(pilot, app, "Update")
+            await press(pilot, app, "cancel")
+            await pilot.pause(0.2)
+
+        drive(scenario)
+        assert child == []
+
+    def test_a_failing_check_is_shown(self, home, installs, child, monkeypatch):
+        def broken():
+            raise update.UpdateError("git ls-remote failed: offline")
+
+        monkeypatch.setattr(update, "check", broken)
+
+        async def scenario(app, pilot):
+            await open_tab(pilot, "5")
+            await wait_for(pilot, lambda: table_rows(app, "units"))
+            pane_button(app, ServicePane, "update").press()
+            await wait_dialog(pilot, app, "Error")
+            assert "offline" in dialog_text(app)
+
+        drive(scenario)
+        assert child == []
+
+    def test_a_known_newer_release_is_shown_in_the_note(self, home, installs, monkeypatch):
+        monkeypatch.setattr(update, "known_latest", lambda: "v0.2.0")
+
+        async def scenario(app, pilot):
+            await open_tab(pilot, "5")
+            await wait_for(pilot, lambda: "newer release is available: v0.2.0" in str(
+                app.query_one("#service-note", Static).render()))
 
         drive(scenario)
 

@@ -1,10 +1,10 @@
-"""Periodic work, run by the systemd timer (`python -m app tick`): heartbeat, due jobs, storage report."""
+"""Periodic work, run by the systemd timer (`python -m app tick`): heartbeat, due jobs, storage report, update check."""
 
 import logging
 from datetime import datetime
 from typing import Optional
 
-from . import config, dashboard, runner, schedule, state, storage
+from . import config, dashboard, runner, schedule, state, storage, update
 from .config import Config
 from .dashboard import Client
 
@@ -42,9 +42,13 @@ class Tick:
         repo_paths = sorted({job.repo_path for job in self.jobs} or ({self.cfg.repo_path} if self.cfg.repo_path else set()))
         self.client.post_storage(storage.collect_scheduled(self.cfg, repo_paths))
 
+    def check_update(self) -> None:
+        update.run_check_if_due(self.cfg.update.check)
 
-# Heartbeat first so a long backup does not keep the dashboard waiting; storage last.
-TASKS = [("heartbeat", Tick.heartbeat), ("due jobs", Tick.run_due_jobs), ("storage", Tick.report_storage)]
+
+# Heartbeat first so a long backup does not keep the dashboard waiting; storage and the update check last.
+TASKS = [("heartbeat", Tick.heartbeat), ("due jobs", Tick.run_due_jobs), ("storage", Tick.report_storage),
+         ("update check", Tick.check_update)]
 
 
 def run_once(cfg: Config, client: Client, now: Optional[datetime] = None) -> None:

@@ -123,6 +123,13 @@ def job_lock_info(job_id: str) -> Optional[dict]:
     return None
 
 
+def running_job_ids() -> list:
+    """Ids of the jobs running right now on this machine, from their lock files (works with a broken config)."""
+    if not settings.LOCK_DIR.is_dir():
+        return []
+    return sorted(path.stem for path in settings.LOCK_DIR.glob("*.lock") if job_lock_info(path.stem) is not None)
+
+
 def jobs_overview(cfg: Config, now: Optional[datetime] = None) -> tuple:
     """([{job, next, last, running}], errors) for every job file; `next` is a datetime or None."""
     jobs, errors = config.load_jobs(cfg)

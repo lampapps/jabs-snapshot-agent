@@ -26,6 +26,7 @@ COVERAGE = {
     "report-storage": "diagnostics.storage",
     "paths": "diagnostics.paths",
     "reset": "diagnostics.reset",
+    "update": "service.update",
 }
 # Subcommands that are not administration tasks.
 NOT_COVERED = {"admin", "run-unit"}

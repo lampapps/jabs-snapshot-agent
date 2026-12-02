@@ -197,14 +197,16 @@ class AdminApp(App):
         return self.unit_base
 
     async def reinstall_units(self) -> None:
-        """Run deploy/install.sh again with the options the installed units already use (needed after the writable
-        directories change)."""
-        base = await self.service_base()
-        if base is None:
-            await self.show("Reinstall the units", "No systemd unit for this install was found. Run "
-                            "`sudo deploy/install.sh` yourself, or start the console with --unit NAME.")
+        """Run deploy/install.sh: the first install when no units exist, otherwise again with the options the
+        installed units already use (needed after the writable directories change or an update changes deploy/)."""
+        if not await asyncio.to_thread(service.available):
+            await self.show("Install the units", "systemd is not available on this host. Run `python -m app tick` "
+                            "from cron or another scheduler.")
             return
-        current = service.installed_options(base)
+        detected = await self.service_base()
+        base = detected or self.unit or service.DEFAULT_BASE
+        current = service.installed_options(base) if detected else {"user": "", "read_all": False}
+        verb = "Reinstall" if detected else "Install"
 
         def check(values: dict) -> dict:
             if values["user"] and not re.match(r"^[a-z_][a-z0-9_-]*$", values["user"]):
@@ -216,9 +218,10 @@ class AdminApp(App):
             {"key": "read_all", "label": "Allow reading files owned by other users (--read-all)", "kind": "bool",
              "value": current["read_all"]},
         ]
-        values = await self.form(f"Reinstall {base}", fields, check, "Reinstall")
+        values = await self.form(f"{verb} {base}", fields, check, verb)
         if values is None:
             return
         code = await self.run_install(base, values["user"], values["read_all"])
-        await self.show("Reinstall the units", "deploy/install.sh " + ("finished." if code == 0 else f"exited with status {code}."),
+        self._unit_checked = False  # look the units up again; a first install has just created them
+        await self.show(f"{verb} the units", "deploy/install.sh " + ("finished." if code == 0 else f"exited with status {code}."),
                         error=code != 0)

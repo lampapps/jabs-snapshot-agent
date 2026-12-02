@@ -12,6 +12,7 @@ PROPERTIES = ("ActiveState", "SubState", "UnitFileState", "ActiveEnterTimestamp"
 ACTIONS = ("start", "stop", "restart", "enable", "disable")
 UNIT_DIR = Path("/etc/systemd/system")
 CODE_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_BASE = "jabs-snapshot-agent"
 
 
 def _run(args: list) -> subprocess.CompletedProcess:

@@ -5,6 +5,7 @@ __pycache__/
 .env
 config/global.yaml
 config/config.yaml
+config/common_exclude.yaml
 config/jobs/*.yaml
 !config/templates/
 data/

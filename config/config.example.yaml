@@ -18,7 +18,7 @@ hostname: ""
 
 # --- Repository ---
 # ONE restic repository per machine is the recommended convention (see
-# README.md) — jobs on this machine share this repo and are distinguished by
+# docs/how-it-works.md) — jobs on this machine share this repo and are distinguished by
 # restic tags, not separate repos. Replace <hostname> with this machine's name.
 # Cloud and remote repositories work too: see config/templates/job.yaml for the
 # address forms and .env.example for the credentials.
@@ -87,3 +87,9 @@ storage:
   volume_interval_minutes: 15    # free/used space of the volume holding a local repo
   repo_size_interval_hours: 12   # size of the restic repository (restic stats; can be slow on big repos)
   source_size: true              # size of each job's latest snapshot, measured after each backup
+
+# --- Updates ---
+# This install follows release tags (vMAJOR.MINOR.PATCH) of its git repository. `python -m app update` installs
+# the newest one; nothing is ever installed automatically.
+update:
+  check: true   # ask the repository about once a day whether a newer release exists (one git ls-remote call)

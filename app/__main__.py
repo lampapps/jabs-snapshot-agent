@@ -2,10 +2,11 @@
 
 import argparse
 import logging
+import subprocess
 import sys
 from typing import Optional
 
-from . import config, mailer, ops, runner, rununit, search, settings, storage, tick
+from . import config, mailer, ops, runner, rununit, search, settings, storage, tick, update
 from .config import Config, ConfigError
 from .dashboard import Client
 from .restic import ResticError
@@ -22,6 +23,9 @@ def _cmd_config(_args: argparse.Namespace, cfg: Config, client: Client) -> int:
     for job in jobs:
         crons = ", ".join(job.enabled_crons()) or "no schedule enabled"
         print(f"  {job.name} ({job.job_id}): {crons}")
+    newer = update.known_latest()
+    if newer:
+        print(f"update: {newer} is available (installed {settings.VERSION}); run `python -m app update`")
     for message in errors:
         print(message, file=sys.stderr)
     return 1 if errors else 0
@@ -141,6 +145,65 @@ def _cmd_job_adopt(args: argparse.Namespace, _cfg: Config, _client: Client) -> i
     return 0
 
 
+def _reinstall_units(old_commit: str) -> int:
+    """Reinstall the systemd units and the command when deploy/ changed, keeping the options already in use."""
+    from .admin import service  # pylint: disable=import-outside-toplevel  # plain module; keeps tick light
+
+    if not update.deploy_changed(old_commit):
+        print("The systemd units and the command are unchanged.")
+        return 0
+    base = service.detect_base()
+    if base is None:
+        print("deploy/ changed, but no systemd unit of this install was found. If you use units, run: "
+              "sudo deploy/install.sh")
+        return 0
+    options = service.installed_options(base)
+    command = service.install_command(base, options["user"], options["read_all"])
+    print(f"deploy/ changed; reinstalling the units: {' '.join(command)}")
+    if subprocess.run(command, check=False).returncode != 0:
+        print("Reinstalling the units failed; run `sudo deploy/install.sh` yourself.", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _cmd_update(args: argparse.Namespace) -> int:
+    """Needs no valid config: an update may be what fixes it."""
+    try:
+        info = update.check()
+        try:
+            update.record_check(info["latest"])
+        except OSError as exc:
+            logging.getLogger(__name__).warning("could not record the update check: %s", exc)
+        print(f"Installed: {info['version']}" + (f" ({info['tag']})" if info["tag"] else f" (commit {info['commit'][:8]})"))
+        print(f"Latest release: {info['latest']}")
+        if args.check:
+            print("A newer release is available; run `update` to install it." if info["available"] else "Up to date.")
+            return 0
+        target = args.to or info["latest"]
+        if not args.to and not info["available"]:
+            print("Up to date.")
+            return 0
+        if not args.yes:
+            try:
+                answer = input(f"Install {target}? [y/N] ")
+            except (EOFError, KeyboardInterrupt):
+                answer = ""
+            if not answer.strip().lower().startswith("y"):
+                print("Cancelled.")
+                return 1
+        old = update.apply(args.to, args.force)
+        if old is None:
+            return 0
+        if args.no_units:
+            if update.deploy_changed(old):
+                print("deploy/ changed: run `sudo deploy/install.sh` to apply it to the systemd units and the command.")
+            return 0
+        return _reinstall_units(old)
+    except update.UpdateError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
 def _cmd_job_usage(_args: argparse.Namespace, _cfg: Config, _client: Client) -> int:
     print("usage: python -m app job {new,adopt} ...", file=sys.stderr)
     return 2
@@ -233,6 +296,13 @@ def build_parser() -> argparse.ArgumentParser:
     add("paths", _cmd_paths, "print the directories the agent must be able to write")
     add("reset", _cmd_reset, "delete lock files and schedule state (never the repository)").add_argument(
         "--yes", action="store_true", help="confirm")
+    upd = add("update", None, "install the newest release (a vMAJOR.MINOR.PATCH git tag), or check for one")
+    upd.add_argument("--check", action="store_true", help="only report whether a newer release exists")
+    upd.add_argument("--to", metavar="TAG", help="install this release instead (also to go back to an older one)")
+    upd.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    upd.add_argument("--force", action="store_true",
+                     help="also update a clone that is on a branch, or while a job is running")
+    upd.add_argument("--no-units", action="store_true", help="do not reinstall the systemd units afterwards")
     return parser
 
 
@@ -246,6 +316,8 @@ def main(argv: Optional[list] = None) -> int:
         from . import admin
 
         return admin.run(args.unit)
+    if args.command == "update":  # like admin, it must work when the config is broken
+        return _cmd_update(args)
     try:
         cfg = config.load_config()
         client = Client.from_env(cfg)

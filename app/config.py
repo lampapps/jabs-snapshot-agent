@@ -115,6 +115,10 @@ class DashboardConfig(_Model):
     enabled: bool = True   # false forces standalone mode even when JABS_DASHBOARD_URL is set
 
 
+class UpdateConfig(_Model):
+    check: bool = True   # look for a newer release tag about once a day (never installs it)
+
+
 class Config(_Model):
     repo_path: str = ""
     hostname: str = Field("", pattern=HOST_PATTERN)  # reported to the dashboard; default is the system hostname
@@ -125,6 +129,7 @@ class Config(_Model):
     email: EmailConfig = Field(default_factory=EmailConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
+    update: UpdateConfig = Field(default_factory=UpdateConfig)
 
 
 class Schedule(_Model):

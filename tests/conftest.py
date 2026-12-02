@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app import settings
+from app import settings, update
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,6 +17,12 @@ ENV_VARS = ("JABS_DASHBOARD_URL", "JABS_AGENT_KEY", "UPTIME_KUMA_URL", "RESTIC_B
 def clean_env(monkeypatch):
     for name in ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_real_git_clone(tmp_path_factory, monkeypatch):
+    """Tests never ask the network about releases or touch the developer's own clone; update tests set CODE_DIR."""
+    monkeypatch.setattr(update, "CODE_DIR", tmp_path_factory.mktemp("not-a-clone"))
 
 
 @pytest.fixture

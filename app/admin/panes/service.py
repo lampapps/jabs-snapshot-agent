@@ -1,4 +1,4 @@
-"""Service tab: state of the systemd service and timer, controls, reinstalling the units, and the live journal."""
+"""Service tab: state of the systemd service and timer, controls, installing the units, updating, and the journal."""
 
 import asyncio
 from typing import Optional
@@ -10,6 +10,7 @@ from textual.containers import Horizontal
 from textual.widgets import Button, DataTable, RichLog, Static
 from textual.widgets.data_table import RowDoesNotExist
 
+from ... import settings, update
 from .. import service
 from ..app import Pane
 from ..logs import audit
@@ -23,10 +24,12 @@ class ServicePane(Pane):
     ACTIONS = {
         "service.start": "do_start", "service.stop": "do_stop", "service.enable": "do_enable",
         "service.disable": "do_disable", "service.logs": "do_logs", "service.install": "do_install",
+        "service.update": "do_update",
     }
     BINDINGS = [
         Binding("u", "start", "Start"), Binding("p", "stop", "Stop"), Binding("a", "enable", "Enable"),
-        Binding("x", "disable", "Disable"), Binding("l", "logs", "Follow journal"), Binding("i", "install", "Reinstall"),
+        Binding("x", "disable", "Disable"), Binding("l", "logs", "Follow journal"),
+        Binding("i", "install", "Install/reinstall"), Binding("v", "update", "Update"),
     ]
 
     def __init__(self) -> None:
@@ -43,7 +46,8 @@ class ServicePane(Pane):
             yield Button("Enable timer", id="enable")
             yield Button("Disable timer", id="disable", variant="warning")
             yield Button("Follow journal", id="logs")
-            yield Button("Reinstall units", id="install")
+            yield Button("Install / reinstall units", id="install")
+            yield Button("Update", id="update", variant="primary")
         yield RichLog(id="journal", wrap=True, markup=False, max_lines=2000)
 
     def on_mount(self) -> None:
@@ -73,11 +77,15 @@ class ServicePane(Pane):
         base = await self.admin.service_base()
         if base is None:
             table.clear()
-            note.update("No systemd unit for this install was found. Run `sudo deploy/install.sh`, or start the console "
-                        "with --unit NAME if it was installed under another name.")
+            note.update("No systemd unit for this install was found. Press i to install the timer and service (asks for "
+                        "your password through sudo), or start the console with --unit NAME if it was installed under "
+                        "another name.")
             return
+        newer = update.known_latest()
         note.update(f"Units for {base}. The timer starts the service every 5 minutes; the service runs due jobs. "
-                    "Changing them uses sudo, which asks for your password.")
+                    "Changing them uses sudo, which asks for your password."
+                    + (f" A newer release is available: {newer} (installed {settings.VERSION}); press v to update."
+                       if newer else ""))
         keep = self._selected_unit()
         rows = []
         for label, unit in service.unit_names(base):
@@ -126,6 +134,38 @@ class ServicePane(Pane):
 
     async def do_install(self) -> None:
         await self.admin.reinstall_units()
+        await self.reload()
+
+    async def do_update(self) -> None:
+        try:
+            info = await asyncio.to_thread(update.check)
+        except update.UpdateError as exc:
+            await self.admin.error(str(exc))
+            return
+        if not info["available"]:
+            await self.admin.show("Update", f"Up to date: {info['version']} is the newest release ({info['latest']}).")
+            return
+        ok, _ = await self.admin.confirm(
+            "Update", f"Install {info['latest']} (installed: {info['version']})? Jobs that are running block it. "
+                      "The virtual environment is refreshed, and the update is undone if the configuration no "
+                      "longer validates.", confirm="Update")
+        if not ok:
+            return
+        before = info["commit"]
+        code = await self.admin.run_command("Update", ["update", "--yes", "--no-units"])
+        audit("update", to=info["latest"], exit=code)
+        if code != 0:
+            return
+        changed = await asyncio.to_thread(update.deploy_changed, before)
+        base = await self.admin.service_base()
+        if changed and base is not None:
+            ok, _ = await self.admin.confirm(
+                "Reinstall the units", "This release changed the systemd units or the command. Reinstall them now "
+                                       "(keeps the user and options in use)?", confirm="Reinstall")
+            if ok:
+                await self.admin.reinstall_units()
+        await self.admin.show("Update", f"Updated to {info['latest']}. Quit and reopen the console to run the new "
+                                        "version; the timer already uses it.")
         await self.reload()
 
     async def _stop_journal(self) -> None:
@@ -180,6 +220,9 @@ class ServicePane(Pane):
 
     def action_install(self) -> None:
         self.admin.spawn(self.do_install)
+
+    def action_update(self) -> None:
+        self.admin.spawn(self.do_update)
 
     def action_logs(self) -> None:
         self.admin.spawn(self.do_logs)
