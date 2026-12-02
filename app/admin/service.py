@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -111,3 +112,35 @@ def install_command(base: str, user: str, read_all: bool) -> list:
     if read_all:
         command.append("--read-all")
     return command if os.geteuid() == 0 else ["sudo", *command]
+
+
+def run_unit_installed(base: str) -> bool:
+    """True when deploy/install.sh has installed the template unit for manual runs."""
+    return (UNIT_DIR / f"{base}-run@.service").exists()
+
+
+def run_unit_name(base: str, instance: str) -> str:
+    return f"{base}-run@{instance}.service"
+
+
+def unit_state(unit: str) -> dict:
+    return _show(unit, "ActiveState", "InvocationID", "Result", "ExecMainStatus")
+
+
+def _privileged(command: list) -> list:
+    return command if os.geteuid() == 0 else ["sudo", *command]
+
+
+def start_unit_command(unit: str) -> list:
+    return _privileged(["systemctl", "start", "--no-block", unit])
+
+
+def stop_unit_commands(unit: str) -> list:
+    """One command per Stop press: stop (the unit's KillSignal is an interrupt), stop again, then SIGKILL."""
+    stop = _privileged(["systemctl", "stop", "--no-block", unit])
+    return [stop, stop, _privileged(["systemctl", "kill", "--signal=SIGKILL", unit])]
+
+
+def follow_command(unit: str, previous_invocation: str) -> list:
+    """Prints the journal of the unit's next invocation and exits with its result; see unitfollow."""
+    return [sys.executable, "-m", "app.admin.unitfollow", unit, previous_invocation or "-"]

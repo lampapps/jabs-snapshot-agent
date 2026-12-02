@@ -1,0 +1,17 @@
+[Unit]
+Description=JABS snapshot agent (@NAME@): manual run %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@APP_DIR@
+ExecStart=@APP_DIR@/.venv/bin/python -m app run-unit %i
+KillSignal=SIGINT
+TimeoutStopSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=@RW_PATHS@
+@CAPS@

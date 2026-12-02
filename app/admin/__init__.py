@@ -28,7 +28,7 @@ COVERAGE = {
     "reset": "diagnostics.reset",
 }
 # Subcommands that are not administration tasks.
-NOT_COVERED = {"admin"}
+NOT_COVERED = {"admin", "run-unit"}
 
 
 def check_user() -> Optional[str]:

@@ -100,6 +100,25 @@ class TestRun:
         monkeypatch.setattr(runner, "run_job", lambda job, cfg, client, **kw: seen.append(job.name) or True)
         assert main("run", jid("a")) == 0 and seen == ["a"]
 
+    def test_run_unit_runs_the_job_named_in_the_instance(self, home, monkeypatch):
+        write_config(home)
+        write_job(home, "a", "paths: [/d]\n")
+        seen = {}
+        monkeypatch.setattr(runner, "run_job", lambda job, cfg, client, **kw: seen.update(kw, name=job.name) or True)
+        assert main("run-unit", f"{jid('a')}.dry-prune") == 0
+        assert seen == {"name": "a", "do_init": False, "do_prune": True, "dry_run": True}
+
+    def test_run_unit_refuses_a_malformed_instance(self, home, monkeypatch, capsys):
+        write_config(home)
+        monkeypatch.setattr(runner, "run_job", lambda *a, **k: pytest.fail("must not run"))
+        assert main("run-unit", "a.dry") == 2
+        assert "not a run unit instance name" in capsys.readouterr().err
+
+    def test_run_unit_is_not_in_the_help(self, capsys):
+        with pytest.raises(SystemExit):
+            main("--help")
+        assert "run-unit" not in capsys.readouterr().out
+
 
 class TestJobCommands:
     def test_job_new_creates_a_file_with_its_own_id(self, home, capsys):
@@ -275,6 +294,18 @@ class TestInstallScript:
         result, out = self.render(app_dir, "--user", "jim", "--read-all")
         service = (out / "jabs-snapshot-agent.service").read_text()
         assert "AmbientCapabilities=CAP_DAC_READ_SEARCH" in service and "CapabilityBoundingSet=CAP_DAC_READ_SEARCH" in service
+        run_unit = (out / "jabs-snapshot-agent-run@.service").read_text()
+        assert "AmbientCapabilities=CAP_DAC_READ_SEARCH" in run_unit
+
+    def test_the_run_unit_is_a_template_that_runs_one_job(self, app_dir):
+        result, out = self.render(app_dir, "--user", "jim", "--name", "snap-test")
+        assert result.returncode == 0, result.stderr
+        run_unit = (out / "snap-test-run@.service").read_text()
+        assert f"ExecStart={app_dir}/.venv/bin/python -m app run-unit %i" in run_unit
+        assert "User=jim" in run_unit and "Type=oneshot" in run_unit and "KillSignal=SIGINT" in run_unit
+        assert "ProtectSystem=strict" in run_unit and "NoNewPrivileges=yes" in run_unit
+        assert "@NAME@" not in run_unit and "@USER@" not in run_unit and "@CAPS@" not in run_unit
+        assert "CAP_DAC_READ_SEARCH" not in run_unit
 
     def test_root_is_allowed_with_a_warning_and_needs_no_capability(self, app_dir):
         result, out = self.render(app_dir, "--user", "root", "--read-all")

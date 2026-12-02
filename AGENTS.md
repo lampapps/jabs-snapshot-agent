@@ -17,6 +17,7 @@ Runs restic backups on a systemd timer; optionally reports to a JABS dashboard. 
 - `app/config.py`: pydantic models for `config/config.yaml` and `config/jobs/*.yaml`; `settings.py` holds paths and env access, read at call time (nothing is loaded at import).
 - `app/runner.py` runs one job; `app/tick.py` is the periodic work (isolated tasks); `app/state.py` is `data/state.json`; `app/storage.py` builds storage samples; `app/mailer.py`, `app/kuma.py`, `app/locking.py`.
 - Systemd units are templates in `deploy/`, rendered by `deploy/install.sh`.
+- Manual runs from the console go through `deploy/agent-run@.service` (instance `<job_id>.<flags>`, see `app/rununit.py`), started with `sudo systemctl` so they have the timer's capabilities; the hidden `run-unit` subcommand is its `ExecStart`, and `app/admin/unitfollow.py` follows its journal. Without the template unit the console runs the job as its own child.
 
 ## Conventions
 

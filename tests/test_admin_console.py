@@ -7,7 +7,7 @@ import pytest
 from textual.widgets import Button, DataTable, OptionList, RichLog, Static, TabbedContent
 
 from app import config, locking, ops, restic, runner, settings, state
-from app.admin import runscreen, service
+from app.admin import app as admin_app, runscreen, service
 from app.admin.app import AdminApp
 from app.admin.editor import EditorError
 from app.admin.panes.diagnostics import DiagnosticsPane
@@ -86,6 +86,12 @@ def run_output(app):
 
 def log_text(app, selector):
     return "\n".join(line.text for line in app.query_one(selector, RichLog).lines)
+
+
+@pytest.fixture(autouse=True)
+def no_systemd(monkeypatch):
+    """The machine running the tests may have the real units installed; runs must not go through sudo here."""
+    monkeypatch.setattr(service, "detect_base", lambda override=None: None)
 
 
 @pytest.fixture
@@ -841,6 +847,76 @@ class TestDiagnostics:
 
         drive(scenario)
         assert settings.STATE_PATH.exists()
+
+
+class TestRunThroughTheUnit:
+    """With the run unit installed, a manual run is started with sudo as a service and its journal is followed."""
+
+    @pytest.fixture
+    def commands(self, two_jobs, monkeypatch):
+        seen = []
+        monkeypatch.setattr(service, "detect_base", lambda override=None: "jabs-snapshot-agent")
+        monkeypatch.setattr(service, "run_unit_installed", lambda base: True)
+        monkeypatch.setattr(service, "unit_state", lambda unit: {"InvocationID": "old"})
+        monkeypatch.setattr(service, "follow_command", lambda unit, previous: [
+            sys.executable, "-c", f"print('journal after', {previous!r})"])
+        monkeypatch.setattr(admin_app, "_run_visible", lambda command, pause=True: seen.append(command) or 0)
+        monkeypatch.setattr(AdminApp, "run_external", lambda self, func: func())
+        return seen
+
+    def test_a_dry_run_starts_the_unit_for_that_job_and_shows_its_journal(self, commands):
+        async def scenario(app, pilot):
+            await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
+            pane_button(app, JobsPane, "dry_run").press()
+            await wait_dialog(pilot, app, "Dry run: alpha")
+            await press(pilot, app, "save")
+            await wait_for(pilot, lambda: "journal after old" in run_output(app))
+
+        drive(scenario)
+        unit = f"jabs-snapshot-agent-run@{jid('alpha')}.dry.service"
+        assert commands == [service.start_unit_command(unit)]
+
+    def test_the_options_travel_in_the_instance_name(self, commands):
+        async def scenario(app, pilot):
+            await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
+            pane_button(app, JobsPane, "backup").press()
+            await wait_dialog(pilot, app, "Back up: alpha")
+            app.screen.query_one("#f-dry_run").value = False
+            app.screen.query_one("#f-prune").value = True
+            await press(pilot, app, "save")
+            await wait_for(pilot, lambda: "journal after" in run_output(app))
+
+        drive(scenario)
+        assert commands == [service.start_unit_command(f"jabs-snapshot-agent-run@{jid('alpha')}.prune.service")]
+
+    def test_a_unit_that_cannot_be_started_is_reported(self, commands, monkeypatch):
+        monkeypatch.setattr(admin_app, "_run_visible", lambda command, pause=True: 1)
+
+        async def scenario(app, pilot):
+            await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
+            pane_button(app, JobsPane, "backup").press()
+            await wait_dialog(pilot, app, "Back up: alpha")
+            await press(pilot, app, "save")
+            await wait_dialog(pilot, app, "Error")
+            assert "Could not start" in dialog_text(app)
+
+        drive(scenario)
+
+    def test_stop_asks_systemd_to_stop_the_unit(self, commands, monkeypatch):
+        monkeypatch.setattr(service, "follow_command", lambda unit, previous: [
+            sys.executable, "-c", "import time; print('following', flush=True); time.sleep(60)"])
+
+        async def scenario(app, pilot):
+            await wait_for(pilot, lambda: table_rows(app, "jobs-table"))
+            pane_button(app, JobsPane, "backup").press()
+            await wait_dialog(pilot, app, "Back up: alpha")
+            await press(pilot, app, "save")
+            await wait_for(pilot, lambda: "following" in run_output(app))
+            await press(pilot, app, "stop")
+            unit = f"jabs-snapshot-agent-run@{jid('alpha')}.run.service"
+            await wait_for(pilot, lambda: service.stop_unit_commands(unit)[0] in commands)
+
+        drive(scenario)
 
 
 class TestService:

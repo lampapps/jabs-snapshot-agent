@@ -12,7 +12,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.widgets import Button, DataTable, Footer, Header, OptionList, TabbedContent, TabPane
 
-from .. import settings
+from .. import rununit, settings
 from ..config import ConfigError
 from ..restic import ResticError
 from . import dialogs, editor, runscreen, service
@@ -40,13 +40,14 @@ class Pane(Vertical):
         return self.app  # type: ignore[return-value]
 
 
-def _run_visible(command: list) -> int:
+def _run_visible(command: list, pause: bool = True) -> int:
     print(f"$ {' '.join(command)}")
     code = subprocess.run(command, check=False).returncode
-    try:
-        input("\nPress Enter to return to the console... ")
-    except EOFError:
-        pass
+    if pause or code != 0:
+        try:
+            input("\nPress Enter to return to the console... ")
+        except EOFError:
+            pass
     return code
 
 
@@ -144,6 +145,27 @@ class AdminApp(App):
     async def run_command(self, title: str, args: list, note: str = "") -> int:
         """Run `python -m app ARGS` in a child process and show its output until it ends; returns its exit code."""
         return await self.push_screen_wait(runscreen.RunScreen(title, runscreen.child_command(args), note))
+
+    async def run_job(self, title: str, job: Any, dry_run: bool, init: bool, prune: bool, note: str = "") -> int:
+        """Run a job now; returns the exit code. With the run unit installed it runs as a service with the timer's
+        privileges (sudo starts it), otherwise as a child of the console with only this user's permissions."""
+        base = await self.service_base()
+        if base is None or not service.run_unit_installed(base):
+            flags = (("--dry-run", dry_run), ("--init", init), ("--prune", prune))
+            return await self.run_command(title, ["run", job.path, *[flag for flag, on in flags if on]], note)
+        unit = service.run_unit_name(base, rununit.instance_name(job.job_id, dry_run, init, prune))
+        previous = (await asyncio.to_thread(service.unit_state, unit)).get("InvocationID", "")
+        code = self.run_external(lambda: _run_visible(service.start_unit_command(unit), pause=False))
+        if code != 0:
+            await self.error(f"Could not start {unit} (exit status {code}).")
+            return code
+        stops = service.stop_unit_commands(unit)
+
+        def stop(presses: int) -> None:
+            self.run_external(lambda: _run_visible(stops[min(presses, len(stops)) - 1], pause=False))
+
+        return await self.push_screen_wait(
+            runscreen.RunScreen(title, service.follow_command(unit, previous), note, stop))
 
     # ---------------------------------------------------------------- dialogs (await inside spawn)
 

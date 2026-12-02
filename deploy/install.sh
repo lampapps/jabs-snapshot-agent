@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs the systemd service and timer that run the snapshot agent every 5 minutes.
+# Installs the systemd service and timer that run the snapshot agent every 5 minutes, and the template unit
+# (NAME-run@.service) the admin console starts for manual runs with the same privileges as the timer.
 # Run after ./setup.sh, from any directory:
 #   sudo deploy/install.sh [--user NAME] [--name UNIT] [--read-all] [--no-start]
 # Preview without touching the system:   deploy/install.sh --render-only DIR
@@ -76,7 +77,7 @@ render() {  # render SRC DEST
         -e "s|@RW_PATHS@|$RW|g" -e "s|@CAPS@|$CAPS|g" "$1" > "$2"
 }
 
-UNITS=("$NAME.service:agent.service" "$NAME.timer:agent.timer")
+UNITS=("$NAME.service:agent.service" "$NAME.timer:agent.timer" "$NAME-run@.service:agent-run@.service")
 
 if [[ -n $RENDER_ONLY ]]; then
     [[ -x $APP_DIR/.venv/bin/python ]] || die "no .venv found; run ./setup.sh first"

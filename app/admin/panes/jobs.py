@@ -117,12 +117,11 @@ class JobsPane(Pane):
                                        "Run")
         if values is None:
             return
-        args = ["run", job.path]
-        args += [flag for flag, key in (("--dry-run", "dry_run"), ("--init", "init"), ("--prune", "prune")) if values[key]]
         mode = "dry run" if values["dry_run"] else "live backup"
         audit("job run started", job=job.name, mode=mode, init=values["init"], prune=values["prune"])
-        code = await self.admin.run_command(f"{'Dry run' if values['dry_run'] else 'Backup'}: {job.name}", args,
-                                            DRY_NOTE if values["dry_run"] else LIVE_NOTE)
+        code = await self.admin.run_job(f"{'Dry run' if values['dry_run'] else 'Backup'}: {job.name}", job,
+                                        values["dry_run"], values["init"], values["prune"],
+                                        DRY_NOTE if values["dry_run"] else LIVE_NOTE)
         audit("job run finished", job=job.name, mode=mode, exit=code)
         await self.reload()
 

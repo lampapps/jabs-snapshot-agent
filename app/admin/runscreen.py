@@ -5,7 +5,7 @@ import os
 import signal
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from textual import on
 from textual.app import ComposeResult
@@ -24,13 +24,18 @@ def child_command(args: list) -> list:
 
 
 class RunScreen(ModalScreen):
-    """Shows a child process's output as it runs. Returns its exit code (negative when a signal ended it)."""
+    """Shows a child process's output as it runs. Returns its exit code (negative when a signal ended it).
+
+    When the job runs in a systemd unit the child only follows its journal, so Stop calls `stop_action(press_count)`
+    instead of signalling the child.
+    """
 
     BINDINGS = [Binding("escape", "stop", "Stop / close")]
 
-    def __init__(self, title: str, command: list, note: str = ""):
+    def __init__(self, title: str, command: list, note: str = "", stop_action: Optional[Callable[[int], None]] = None):
         super().__init__()
         self._title, self._command, self._note = title, command, note
+        self._stop_action = stop_action
         self._proc: Optional[asyncio.subprocess.Process] = None
         self._stops = 0
         self._code: Optional[int] = None
@@ -94,11 +99,19 @@ class RunScreen(ModalScreen):
     def _stop(self) -> None:
         """First press interrupts, the second terminates, the third kills."""
         self._stops += 1
+        if self._stop_action is not None:
+            self.query_one("#run-status", Static).update("Stopping (the unit is asked to stop)...")
+            self.run_worker(self._call_stop_action(self._stops), group="stop", exit_on_error=False)
+            return
         sig = (signal.SIGINT, signal.SIGTERM, signal.SIGKILL)[min(self._stops, 3) - 1]
         self._signal(sig)
         self.query_one("#run-status", Static).update(f"Stopping ({sig.name} sent)...")
         if self._stops == 1:
             self.set_timer(GRACE_S, lambda: self._escalate())
+
+    async def _call_stop_action(self, presses: int) -> None:
+        assert self._stop_action is not None
+        self._stop_action(presses)
 
     def _escalate(self) -> None:
         if self._proc is not None and self._proc.returncode is None and self._stops == 1:

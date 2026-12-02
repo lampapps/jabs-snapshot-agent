@@ -9,7 +9,7 @@ import pytest
 
 from app import __main__ as cli
 from app import admin, config, ops, settings
-from app.admin import checks, editor, logs, runscreen, service, util
+from app.admin import checks, editor, logs, runscreen, service, unitfollow, util
 from app.admin.panes import PANES
 
 from .conftest import write_config, write_job, jid
@@ -322,6 +322,71 @@ class TestService:
     def test_journal_command_follows_the_unit(self):
         command = service.journal_command("u.service")
         assert command[:3] == ["journalctl", "-u", "u.service"] and "-f" in command
+
+    def test_the_run_unit_is_found_by_its_template_file(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(service, "UNIT_DIR", tmp_path)
+        assert service.run_unit_installed("jabs-x") is False
+        (tmp_path / "jabs-x-run@.service").write_text("[Service]\n")
+        assert service.run_unit_installed("jabs-x") is True
+        assert service.run_unit_name("jabs-x", "abc.dry") == "jabs-x-run@abc.dry.service"
+
+    def test_run_unit_commands_use_sudo_for_normal_users_only(self, monkeypatch):
+        monkeypatch.setattr(os, "geteuid", lambda: 1000)
+        assert service.start_unit_command("u@1.service") == ["sudo", "systemctl", "start", "--no-block", "u@1.service"]
+        stop, again, kill = service.stop_unit_commands("u@1.service")
+        assert stop == again == ["sudo", "systemctl", "stop", "--no-block", "u@1.service"]
+        assert kill == ["sudo", "systemctl", "kill", "--signal=SIGKILL", "u@1.service"]
+        monkeypatch.setattr(os, "geteuid", lambda: 0)
+        assert service.start_unit_command("u@1.service")[0] == "systemctl"
+
+    def test_follow_command_passes_the_previous_invocation(self):
+        assert service.follow_command("u.service", "abc")[-3:] == ["app.admin.unitfollow", "u.service", "abc"]
+        assert service.follow_command("u.service", "")[-1] == "-"
+
+
+class TestUnitFollow:
+    def test_exit_code_follows_the_unit_result(self):
+        assert unitfollow.exit_code({"Result": "success", "ExecMainStatus": "0"}) == 0
+        assert unitfollow.exit_code({"Result": "exit-code", "ExecMainStatus": "3"}) == 3
+        assert unitfollow.exit_code({"Result": "signal", "ExecMainStatus": "0"}) == 1
+        assert unitfollow.exit_code({}) == 1
+
+    def test_waits_for_a_new_invocation(self, monkeypatch):
+        ids = iter(["", "old", "old", "new"])
+        monkeypatch.setattr(service, "unit_state", lambda unit: {"InvocationID": next(ids)})
+        monkeypatch.setattr(unitfollow.time, "sleep", lambda seconds: None)
+        assert unitfollow.wait_for_invocation("u.service", "old") == "new"
+
+    def test_gives_up_when_the_unit_never_starts(self, monkeypatch):
+        monkeypatch.setattr(service, "unit_state", lambda unit: {"InvocationID": "old"})
+        monkeypatch.setattr(unitfollow, "START_WAIT_S", 0)
+        assert unitfollow.wait_for_invocation("u.service", "old") == ""
+
+    def test_follows_until_the_unit_ends_and_returns_its_result(self, monkeypatch, capsys):
+        states = iter([{"InvocationID": "new"}, {"ActiveState": "active"}, {"ActiveState": "inactive"},
+                       {"Result": "exit-code", "ExecMainStatus": "2"}])
+        monkeypatch.setattr(service, "unit_state", lambda unit: next(states))
+        monkeypatch.setattr(unitfollow.time, "sleep", lambda seconds: None)
+        started = []
+
+        class Journal:
+            def __init__(self, command):
+                started.append(command)
+
+            def terminate(self):
+                pass
+
+            def wait(self):
+                pass
+
+        monkeypatch.setattr(unitfollow.subprocess, "Popen", Journal)
+        monkeypatch.setattr(unitfollow, "_has_output", lambda invocation: False)
+        assert unitfollow.main(["u.service", "-"]) == 2
+        assert started[0][:2] == ["journalctl", "_SYSTEMD_INVOCATION_ID=new"]
+        assert "systemd-journal" in capsys.readouterr().out
+
+    def test_wrong_arguments(self):
+        assert unitfollow.main(["only-one"]) == 2
 
 
 class TestSupport:

@@ -5,7 +5,7 @@ import logging
 import sys
 from typing import Optional
 
-from . import config, mailer, ops, runner, search, settings, storage, tick
+from . import config, mailer, ops, runner, rununit, search, settings, storage, tick
 from .config import Config, ConfigError
 from .dashboard import Client
 from .restic import ResticError
@@ -35,6 +35,16 @@ def _cmd_tick(_args: argparse.Namespace, cfg: Config, client: Client) -> int:
 def _cmd_run(args: argparse.Namespace, cfg: Config, client: Client) -> int:
     job = config.find_job(args.job, cfg)
     ok = runner.run_job(job, cfg, client, do_init=args.init, do_prune=args.prune, dry_run=args.dry_run)
+    return 0 if ok else 1
+
+
+def _cmd_run_unit(args: argparse.Namespace, cfg: Config, client: Client) -> int:
+    options = rununit.parse_instance(args.instance)
+    if options is None:
+        print(f"'{args.instance}' is not a run unit instance name (JOB_ID.FLAGS)", file=sys.stderr)
+        return 2
+    job = config.find_job(options["job_id"], cfg)
+    ok = runner.run_job(job, cfg, client, do_init=options["init"], do_prune=options["prune"], dry_run=options["dry_run"])
     return 0 if ok else 1
 
 
@@ -189,6 +199,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--init", action="store_true", help="create the repository first if it does not exist")
     run.add_argument("--prune", action="store_true", help="forget and prune old snapshots afterwards")
     run.add_argument("--dry-run", action="store_true", help="pass --dry-run to restic")
+    run_unit = sub.add_parser("run-unit")  # no help text: it is started by the run unit, not typed
+    run_unit.set_defaults(func=_cmd_run_unit)
+    run_unit.add_argument("instance")
     add("init-repo", _cmd_init_repo, "create the restic repository if it does not exist")
     check = add("check", _cmd_check, "verify the repository (metadata only unless --deep or --subset)")
     check.add_argument("--deep", action="store_true", help="read all data back (slow)")

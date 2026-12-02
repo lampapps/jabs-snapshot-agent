@@ -53,7 +53,7 @@ Every step can also be done on the command line (`.venv/bin/python -m app config
 
 ### What `deploy/install.sh` does
 
-It installs a oneshot service and a timer (`jabs-snapshot-agent.service` and `.timer`), runs the config check as the service user, and starts the timer. The service is hardened (`ProtectSystem=strict`, `NoNewPrivileges`, private `/tmp`) and may write only to `data/`, a local repository directory and the restic cache, which it reads from your config with `python -m app paths`. **Run the script again after changing `repo_path` or a cache directory.**
+It installs a oneshot service and a timer (`jabs-snapshot-agent.service` and `.timer`), plus a template unit (`jabs-snapshot-agent-run@.service`) that runs one job on demand, runs the config check as the service user, and starts the timer. The service is hardened (`ProtectSystem=strict`, `NoNewPrivileges`, private `/tmp`) and may write only to `data/`, a local repository directory and the restic cache, which it reads from your config with `python -m app paths`. **Run the script again after changing `repo_path` or a cache directory.**
 
 | Option | Meaning |
 | --- | --- |
@@ -70,6 +70,18 @@ sudo systemctl start jabs-snapshot-agent      # run a tick now
 ```
 
 Logs go to the journal; the agent writes no log files. If you used the old cron-based scheduler, the script warns when a `scheduler.py` line is still in a crontab. Remove it, or jobs will run twice.
+
+### Running as a dedicated user
+
+To back up other users' home directories, install and run everything as one account, for example `jabs`, and give the service `--read-all`:
+
+```bash
+sudo adduser jabs && sudo usermod -aG sudo,systemd-journal jabs
+sudo -iu jabs                                  # then clone, ./setup.sh and open the admin console as jabs
+sudo deploy/install.sh --user jabs --read-all
+```
+
+The read access is a capability that systemd gives the service (and the run unit), not a permission of the account. A job started by hand from a shell (`python -m app run JOB`) runs with only that account's own permissions and will report "permission denied" for other users' files. The admin console avoids this: when the run unit is installed it starts the job as a service through `sudo systemctl`, which asks for the password of the account running the console (`sudo` group membership is needed). Membership of `systemd-journal` lets the console show the run's output.
 
 ## Configuration
 
@@ -137,7 +149,7 @@ A cheap `restic check` (metadata only) runs after every backup unless `verify_af
 | 5 Service | State of the service and timer; start (runs a tick now), stop, enable or disable the timer, reinstall the units with the options already in use (all through `sudo`), follow the journal |
 | 6 Docs | Read the install's Markdown files; links between documents work and `b` goes back |
 
-A run started from the console is the same `python -m app run JOB` the timer starts, so it takes the same job lock (a job that is already running is refused), reports to the dashboard and emails on failure. A dry run is still reported to the dashboard, marked `[DRY RUN]`. Closing the console stops a run it started.
+A run started from the console is the same job run the timer starts, so it takes the same job lock (a job that is already running is refused), reports to the dashboard and emails on failure. A dry run is still reported to the dashboard, marked `[DRY RUN]`. When the run unit is installed (`deploy/install.sh`), the console starts the run as a service with `sudo systemctl start`, so it has the same privileges as the timer (including `--read-all`); the window then shows the run's journal, and Stop asks systemd to stop it (an interrupt, so it cleans up). That run belongs to systemd, so closing the console does not stop it. Without the run unit, a run is a child of the console with this account's own permissions, and closing the console stops it.
 
 Run it as the user that owns the install; it refuses to start as root when the install belongs to someone else, because root-owned state files would stop the service from writing its own data. Units are found by their working directory; if that fails, pass `--unit jabs-snapshot-agent`. Administrative actions are recorded in the journal as `jabs-admin`; passwords are never logged. It needs the `textual` package, installed by `./setup.sh`.
 
@@ -185,6 +197,7 @@ journalctl -u jabs-snapshot-agent -o cat > agent.log  # plain text for sharing
 - The timer starts a short-lived service every 5 minutes, so each run is a separate batch of lines. `systemctl list-timers jabs-snapshot-agent.timer` shows when the next one starts.
 - A non-root user may need to be in the `systemd-journal` group (or use `sudo`) to read the journal.
 - Run by hand (`.venv/bin/python -m app tick` or `run JOB`), the lines print to your terminal instead.
+- "permission denied" on other users' files from a hand-started run is expected: only the service and the run unit have `--read-all`. Run it from the admin console, or `sudo systemctl start jabs-snapshot-agent-run@JOB_ID.run` (flags: `JOB_ID.dry`, `.init`, `.prune`, joined with `-`), and read it with `journalctl -u 'jabs-snapshot-agent-run@*' -f`.
 - Set `ENV_MODE=development` in `.env` for DEBUG level (the default is INFO). It is read at the start of every run, so no restart is needed.
 - The journal's size and retention are set by systemd (`journald.conf`), not by the agent. Passwords and the repository secret are never logged.
 
