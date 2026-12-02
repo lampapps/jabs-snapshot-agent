@@ -276,7 +276,7 @@ class TestInstallScript:
         out = app_dir / "out"
         result = subprocess.run(
             [str(app_dir / "deploy" / "install.sh"), *args, "--render-only", str(out)], capture_output=True, text=True,
-            env={**os.environ, "HOME": str(app_dir), **(env or {})}, check=False)
+            env={**os.environ, "HOME": str(app_dir), "JABS_UNIT_DIR": str(app_dir / "no-units"), **(env or {})}, check=False)
         return result, out
 
     def installed_unit(self, app_dir, text):
