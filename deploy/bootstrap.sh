@@ -3,8 +3,11 @@
 # release tag, the virtual environment, and the command that opens the admin console. Run as root, safe to re-run.
 #
 #   sudo bash bootstrap.sh [--user NAME] [--dir DIR] [--name NAME] [--ref TAG] [--yes] [--no-deps]
-#                          [--no-password] [--no-sudo-group] [--install-units [--read-all]] [--dry-run]
+#                          [--no-password] [--no-sudo-group] [--install-units [--read-all]]
+#                          [--python CMD] [--dry-run]
 #
+# Python 3.11 or newer is looked up as python3, then python3.14 ... python3.11, so a newer interpreter that is
+# installed but not the default is used; --python CMD chooses one explicitly.
 # It never starts a backup and never installs the timer unless you pass --install-units: configure first
 # (the console's Service tab, or `sudo DIR/deploy/install.sh`, installs it afterwards).
 # Other JABS agents on the same host share only the account and its groups; every directory, unit and command
@@ -28,13 +31,15 @@ SUDO_GROUP=1
 INSTALL_UNITS=0
 READ_ALL=0
 DRY=0
+PYTHON_CMD=""   # interpreter handed to setup.sh (--python, else found by find_python); empty = setup.sh's python3
 
 die() { echo "error: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
 
 usage() {
     echo "Usage: sudo bash bootstrap.sh [--user NAME] [--dir DIR] [--name NAME] [--ref TAG] [--yes] [--no-deps]" >&2
-    echo "                            [--no-password] [--no-sudo-group] [--install-units [--read-all]] [--dry-run]" >&2
+    echo "                            [--no-password] [--no-sudo-group] [--install-units [--read-all]]" >&2
+    echo "                            [--python CMD] [--dry-run]" >&2
     exit 2
 }
 
@@ -50,6 +55,7 @@ while (($#)); do
         --no-sudo-group) SUDO_GROUP=0; shift ;;
         --install-units) INSTALL_UNITS=1; shift ;;
         --read-all) READ_ALL=1; shift ;;
+        --python) [[ $# -ge 2 ]] || usage; PYTHON_CMD=$2; shift 2 ;;
         --dry-run) DRY=1; shift ;;
         -h|--help) usage ;;
         *) usage ;;
@@ -62,6 +68,9 @@ DIR=${DIR:-/opt/$NAME}
 [[ $DIR =~ ^/[A-Za-z0-9_./-]*[A-Za-z0-9_-]$ ]] || die "--dir must be an absolute path of letters, digits and _ . / -"
 [[ -z $REF || $REF =~ ^[A-Za-z0-9._/-]+$ ]] || die "unsupported characters in --ref"
 ((! READ_ALL || INSTALL_UNITS)) || die "--read-all only applies together with --install-units"
+if [[ -n $PYTHON_CMD ]]; then
+    PYTHON_CMD=$(command -v "$PYTHON_CMD" 2>/dev/null) || die "--python: $PYTHON_CMD was not found"
+fi
 ((DRY)) || [[ $EUID -eq 0 ]] || die "run as root: sudo bash $0 ..."
 cd /
 
@@ -85,17 +94,33 @@ as_user() {  # as_user CMD...: run as the service account with its own HOME
     runuser -u "$SVC_USER" -- env HOME="${home:-/}" "$@"
 }
 
+python_ok() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; }
+
+find_python() {  # set PYTHON_CMD to the first Python 3.11+ on PATH: python3, then the newest versioned one
+    local cand path
+    for cand in python3 python3.14 python3.13 python3.12 python3.11; do
+        path=$(command -v "$cand" 2>/dev/null) || continue
+        if python_ok "$path"; then PYTHON_CMD=$path; return 0; fi
+    done
+    return 1
+}
+
 ensure_dependencies() {
     local packages=() tool
     for tool in "${APT_PACKAGES_TOOLS[@]}"; do
         command -v "$tool" >/dev/null 2>&1 || packages+=("$tool")
     done
-    if ! command -v python3 >/dev/null 2>&1; then
+    if [[ -n $PYTHON_CMD ]]; then
+        python_ok "$PYTHON_CMD" || die "--python: $PYTHON_CMD is not Python 3.11 or newer ($("$PYTHON_CMD" --version 2>&1))"
+    elif ! find_python; then
+        if command -v python3 >/dev/null 2>&1; then
+            die "Python 3.11 or newer is required ($(python3 --version 2>&1) is the default and no python3.11 or newer is on PATH); install one, or use --python CMD"
+        fi
         packages+=(python3 python3-venv)
-    else
-        python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
-            || die "Python 3.11 or newer is required (found $(python3 --version 2>&1)); install a newer python3 first"
-        python3 -c 'import ensurepip, venv' 2>/dev/null || packages+=(python3-venv)
+    fi
+    if [[ -n $PYTHON_CMD ]]; then
+        say "using $PYTHON_CMD ($("$PYTHON_CMD" --version 2>&1))"
+        "$PYTHON_CMD" -c 'import ensurepip, venv' 2>/dev/null || packages+=("$(basename "$PYTHON_CMD")-venv")
     fi
     ((${#packages[@]})) || { say "prerequisites present"; return; }
     command -v apt-get >/dev/null 2>&1 \
@@ -166,9 +191,9 @@ ensure_clone
 
 say "setting up the virtual environment and the config files"
 if ((DRY)); then
-    echo "+ (as $SVC_USER) $DIR/setup.sh --quiet"
+    echo "+ (as $SVC_USER) ${PYTHON_CMD:+PYTHON=$PYTHON_CMD }$DIR/setup.sh --quiet"
 else
-    as_user bash -c 'cd "$1" && ./setup.sh --quiet' _ "$DIR"
+    as_user env PYTHON="$PYTHON_CMD" bash -c 'cd "$1" && ./setup.sh --quiet' _ "$DIR"
 fi
 say "installing the command /usr/local/bin/$NAME"
 run "$DIR/deploy/install.sh" --name "$NAME" --wrapper-only

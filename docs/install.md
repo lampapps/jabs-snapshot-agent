@@ -14,7 +14,7 @@ sudo bash bootstrap.sh
 
 It asks before it installs anything. It:
 
-1. installs the missing prerequisites (`git`, `python3-venv`, `restic`) with `apt-get`, after a confirmation;
+1. installs the missing prerequisites (`git`, `python3-venv`, `restic`) with `apt-get`, after a confirmation. It uses the first Python 3.11 or newer it finds (`python3`, then `python3.14` down to `python3.11`), so a newer interpreter that is installed but not the default is fine; the venv package is then the matching one (`python3.11-venv`);
 2. creates the system account `jabs` (home directory, bash shell) if it does not exist, adds it to `systemd-journal` and `sudo`, and asks you to set its password, which the console needs when it uses `sudo`;
 3. clones the newest release into `/opt/jabs-snapshot-agent`, owned by `jabs`;
 4. runs `./setup.sh` as `jabs` (virtual environment, dependencies, example config files);
@@ -29,6 +29,7 @@ It does not start any backup and does not install the timer unless you add `--in
 | `--name NAME` | Name of the command and the units (default `jabs-snapshot-agent`); use it with `--dir` for a second install |
 | `--ref TAG` | Install this tag or branch instead of the newest release |
 | `--yes` | Do not ask before installing packages |
+| `--python CMD` | Create the virtual environment with this interpreter (a name on `PATH` or a path) instead of the one found automatically |
 | `--no-deps` | Do not check or install prerequisites |
 | `--no-password` | Do not run `passwd` for the account |
 | `--no-sudo-group` | Do not add the account to the `sudo` group (the console then cannot start run units or change units) |
@@ -78,7 +79,7 @@ cd /opt/jabs-snapshot-agent
 sudo deploy/install.sh --wrapper-only     # the jabs-snapshot-agent command
 ```
 
-`setup.sh` creates the virtual environment, installs the dependencies, copies the example `config/config.yaml`, `config/common_exclude.yaml` and `.env` (never overwriting existing files), and copies the old `config/global.yaml` to `config/config.yaml` once if it finds one. It creates no job; see [Job templates](configuration.md#job-templates). It refuses to run as root, because root-owned files would stop the service from writing its own data. If `python3` is older than 3.11, choose another interpreter: `PYTHON=python3.11 ./setup.sh` (needs `python3.11-venv`).
+`setup.sh` creates the virtual environment, installs the dependencies, copies the example `config/config.yaml`, `config/common_exclude.yaml` and `.env` (never overwriting existing files), and copies the old `config/global.yaml` to `config/config.yaml` once if it finds one. It creates no job; see [Job templates](configuration.md#job-templates). It refuses to run as root, because root-owned files would stop the service from writing its own data. If `python3` is older than 3.11, choose another interpreter: `PYTHON=python3.11 ./setup.sh` (needs `python3.11-venv`); `bootstrap.sh` does this for you. Once `.venv` exists its interpreter is kept, so [updates](updating.md) do not need `PYTHON`.
 
 ## What `deploy/install.sh` does
 

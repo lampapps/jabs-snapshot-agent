@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -55,6 +56,56 @@ class TestBootstrap:
             pytest.skip("running as root")
         result = run(BOOTSTRAP, "--no-deps")
         assert result.returncode != 0 and "run as root" in result.stderr
+
+    @pytest.fixture
+    def stub_path(self, tmp_path):
+        """A PATH of stubs: python3 is 3.10 (too old); tests add newer interpreters beside it."""
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        self.stub(bin_dir, "python3", 'case "$1" in --version) echo Python 3.10.12; exit 0;; esac\n'
+                  'case "$2" in *version_info*) exit 1;; esac\nexit 0\n')
+        for tool in ("git", "restic", "rsync"):
+            self.stub(bin_dir, tool, "exit 0\n")
+        for tool in ("id", "getent", "basename", "hostname", "cat", "ls"):
+            real = shutil.which(tool)
+            if real:
+                (bin_dir / tool).symlink_to(real)
+        return bin_dir
+
+    @staticmethod
+    def stub(bin_dir, name, body):
+        path = bin_dir / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+
+    @staticmethod
+    def dry_run(bin_dir, tmp_path, *args):
+        return subprocess.run(
+            [shutil.which("bash"), str(BOOTSTRAP), "--dry-run", "--user", "no-such-account", "--dir",
+             str(tmp_path / "d"), "--ref", "v0.0.1", *args],
+            capture_output=True, text=True, env={"PATH": str(bin_dir)}, check=False)
+
+    def test_a_newer_python_that_is_not_the_default_is_used(self, stub_path, tmp_path):
+        self.stub(stub_path, "python3.11", 'case "$1" in --version) echo Python 3.11.9;; esac\nexit 0\n')
+        result = self.dry_run(stub_path, tmp_path)
+        assert result.returncode == 0, result.stderr
+        assert f"(as no-such-account) PYTHON={stub_path}/python3.11 {tmp_path}/d/setup.sh --quiet" in result.stdout
+
+    def test_it_stops_when_no_python_is_new_enough(self, stub_path, tmp_path):
+        result = self.dry_run(stub_path, tmp_path)
+        assert result.returncode != 0
+        assert "Python 3.11 or newer is required" in result.stderr and "--python" in result.stderr
+
+    def test_python_option_chooses_the_interpreter(self, stub_path, tmp_path):
+        self.stub(stub_path, "python3.12", "exit 0\n")
+        result = self.dry_run(stub_path, tmp_path, "--python", "python3.12")
+        assert result.returncode == 0, result.stderr
+        assert f"PYTHON={stub_path}/python3.12 {tmp_path}/d/setup.sh --quiet" in result.stdout
+
+    def test_python_option_must_name_an_interpreter_that_is_new_enough(self, stub_path, tmp_path):
+        assert "was not found" in self.dry_run(stub_path, tmp_path, "--python", "nonesuch").stderr
+        result = self.dry_run(stub_path, tmp_path, "--python", "python3")
+        assert result.returncode != 0 and "is not Python 3.11 or newer" in result.stderr
 
 
 class TestSetupScript:
