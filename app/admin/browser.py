@@ -9,6 +9,7 @@ import posixpath
 from pathlib import Path
 from typing import Optional
 
+from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -101,8 +102,9 @@ class SnapshotBrowser(ModalScreen):
 
     # ---------------------------------------------------------------- tree
 
-    def _label(self, name: str, path: str, kind: str) -> str:
-        return f"[{'x' if path in self.marked else ' '}] {name}{'/' if kind == 'dir' else ''}"
+    def _label(self, name: str, path: str, kind: str) -> Text:
+        # Text, not str: the tree would read "[x]" and "[ ]" as markup and drop them
+        return Text(f"[{'x' if path in self.marked else ' '}] {name}{'/' if kind == 'dir' else ''}")
 
     def _status(self, text: str = "") -> None:
         count = len(self.marked)

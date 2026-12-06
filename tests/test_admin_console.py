@@ -1455,6 +1455,10 @@ class TestSnapshotBrowser:
                            and screen.query_one(Tree).cursor_node.data["path"] == "/data/docs/report.txt")
             screen.action_toggle()
             assert screen.marked == {"/data/docs/report.txt"}
+            assert str(screen.query_one(Tree).cursor_node.label) == "[x] report.txt"
+            screen.action_toggle()
+            assert str(screen.query_one(Tree).cursor_node.label) == "[ ] report.txt"
+            screen.action_toggle()
             screen.action_restore()
             await wait_dialog(pilot, app, "Restore from aaaa1111")
             fill(app, target=str(target))
