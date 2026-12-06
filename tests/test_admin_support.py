@@ -498,6 +498,11 @@ class TestOps:
         paths = ops.writable_paths(config.load_config())
         assert str(settings.DATA_DIR) in paths and str(tmp_path / "repo") in paths and str(tmp_path / "cache") in paths
 
+    def test_hook_output_folders_are_writable_paths(self, home):
+        write_config(home)
+        write_job(home, "sys", "paths: [/etc]\npre_backup:\n  - command: [/bin/true]\n    output: /var/lib/jabs/sysinfo/a.txt\n")
+        assert "/var/lib/jabs/sysinfo" in ops.writable_paths(config.load_config())
+
     def test_remote_repositories_are_not_writable_paths(self, home):
         write_config(home, "repo_path: sftp:host:/repo\n")
         assert not any(p.startswith("sftp:") for p in ops.writable_paths(config.load_config()))

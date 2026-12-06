@@ -1,0 +1,63 @@
+# =============================================================================
+# Template: System configuration files (fstab, apt sources, ...) plus a summary of the machine, for a restore or an OS upgrade
+# =============================================================================
+# Backs up only the few files you would look at to rebuild or upgrade this
+# machine, not all of /etc. Edit the list to suit the host. See full.yaml for
+# every setting a job can have and docs/hooks.md for how pre_backup works.
+#
+# Files readable only by root (crypttab, netplan, wireguard, ssh host keys) need
+# the service to run with --read-all (`sudo deploy/install.sh --read-all`);
+# otherwise the backup reports them as unreadable. The service cannot use sudo.
+
+# Identifies this job on the dashboard and in the agent's state. Never edit or
+# copy it (a copied job file needs its own id: delete the line and run
+# `python -m app job adopt`).
+job_id: "00000000-0000-4000-8000-000000000000"
+
+# Name shown in the console and on the dashboard.
+job_name: "example"
+
+paths:
+  - "/etc/fstab"
+  - "/etc/crypttab"
+  - "/etc/hosts"
+  - "/etc/hostname"
+  - "/etc/netplan"
+  - "/etc/apt/sources.list"
+  - "/etc/apt/sources.list.d"
+  - "/etc/ssh/sshd_config"
+  - "/etc/ssh/sshd_config.d"
+  - "/etc/systemd/system"
+  - "/etc/cron.d"
+  - "/etc/exports"
+  - "/etc/samba/smb.conf"
+  # The summary hooks/sysinfo.sh writes below (installed packages, disks, services).
+  - "/opt/jabs-snapshot-agent/data/sysinfo"
+
+# Weekly is plenty: the files are tiny and unchanged data costs almost nothing.
+schedules:
+  - cron: "0 3 * * 0"    # Sundays at 3:00 AM
+    enabled: false
+
+prune_after_backup: true
+
+# Commands run before the backup, in order. A failing one stops the job and
+# reports it as failed (on_failure: ignore carries on instead). The command is a
+# list, run without a shell. Change the path if the agent is installed
+# somewhere else.
+pre_backup:
+  - command: ["/opt/jabs-snapshot-agent/hooks/sysinfo.sh", "/opt/jabs-snapshot-agent/data/sysinfo"]
+    timeout: 120
+  # A plain command can write its output to a file instead of using a script.
+  # The folder must exist or be creatable, and the unit may write only to
+  # folders listed by `python -m app paths` (run `sudo deploy/install.sh` after
+  # adding one).
+  # - command: ["dpkg", "--get-selections"]
+  #   output: "/opt/jabs-snapshot-agent/data/sysinfo/packages.txt"
+
+# Commands run after the backup, whatever its result. They see JABS_RESULT
+# (ok or failed). A failure here is logged and emailed, and never changes the
+# backup's result.
+# post_backup:
+#   - command: ["/usr/local/bin/after-backup.sh"]
+#     on_failure: ignore

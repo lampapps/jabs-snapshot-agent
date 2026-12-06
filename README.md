@@ -41,6 +41,7 @@ To move to a newer release later: `jabs-snapshot-agent update` (see [Updating](d
 | [Installing](docs/install.md) | The bootstrap script, configure and start, manual install, `deploy/install.sh`, running as a dedicated user |
 | [Updating](docs/updating.md) | Release tags, the `update` command, what an update checks and undoes |
 | [Configuration](docs/configuration.md) | Config files, secrets, job identity, tags |
+| [Commands before and after a job](docs/hooks.md) | `pre_backup` and `post_backup`, the system-config template |
 | [Usage](docs/usage.md) | Scheduling, every command, restoring and finding files |
 | [Admin console](docs/admin-console.md) | The six tabs, running jobs, who may run it |
 | [How it works](docs/how-it-works.md) | Repository, state, remote repositories |

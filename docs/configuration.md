@@ -12,6 +12,7 @@ A new install has no job files. `config/templates/` holds the starting points:
 | --- | --- |
 | `minimal.yaml` | Only what a job needs: its id and name, the paths and one (disabled) schedule |
 | `full.yaml` | Every setting a job can have, each explained and commented out |
+| `system-config.yaml` | A few system files (fstab, apt sources, ...) and a machine summary for a restore or OS upgrade, see [hooks](hooks.md) |
 
 In the [admin console](admin-console.md) press `n` on the Jobs tab and choose a template; the console copies it to `config/jobs/NAME.yaml`, sets the name, gives the job its id and opens it in the editor. `jabs-snapshot-agent job new NAME` does the same with `full`. From a shell, copy the file yourself, set `job_name`, and give the copy its id:
 

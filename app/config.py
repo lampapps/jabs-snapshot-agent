@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Literal, Optional, Union
 
 import yaml
 from croniter import croniter
@@ -144,6 +144,32 @@ class Schedule(_Model):
         return value
 
 
+class Hook(_Model):
+    """A command run before or after a job: an argument list run without a shell."""
+
+    command: list[str] = Field(min_length=1)
+    timeout: int = Field(300, gt=0, le=86400)    # seconds; the command is killed after this
+    on_failure: Literal["abort", "ignore"] = "abort"
+    output: Optional[str] = None                 # absolute file that receives the command's stdout
+    run_on_dry_run: bool = False
+
+    @field_validator("command")
+    @classmethod
+    def _check_command(cls, value: list[str]) -> list[str]:
+        if not all(value) or any("\0" in part for part in value):
+            raise ValueError("every part must be a non-empty string")
+        if "/" in value[0] and not value[0].startswith("/"):
+            raise ValueError("the program must be an absolute path or a bare name found on PATH, not a relative path")
+        return value
+
+    @field_validator("output")
+    @classmethod
+    def _output_absolute(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and (not value.startswith("/") or value.endswith("/") or "\0" in value):
+            raise ValueError("must be an absolute path to a file")
+        return value
+
+
 class JobFile(_Model):
     """One config/jobs/*.yaml; retention and restic_options hold only the keys this job overrides."""
 
@@ -158,6 +184,8 @@ class JobFile(_Model):
     retention: dict = Field(default_factory=dict)
     restic_options: dict = Field(default_factory=dict)
     exclude: list[str] = Field(default_factory=list)
+    pre_backup: list[Hook] = Field(default_factory=list)
+    post_backup: list[Hook] = Field(default_factory=list)
 
     @field_validator("job_id")
     @classmethod
@@ -194,6 +222,8 @@ class Job(_Model):
     retention: Retention
     restic_options: ResticOptions
     exclude: list[str]
+    pre_backup: list[Hook] = Field(default_factory=list)
+    post_backup: list[Hook] = Field(default_factory=list)
 
     def enabled_crons(self) -> list:
         return [s.cron for s in self.schedules if s.enabled]
@@ -279,7 +309,7 @@ def load_job(path: PathLike, cfg: Config) -> Job:
         verify_after_backup=cfg.verify_after_backup if raw.verify_after_backup is None else raw.verify_after_backup,
         retention=Retention.model_validate({**cfg.retention.model_dump(), **_set_keys(raw.retention)}),
         restic_options=ResticOptions.model_validate({**cfg.restic_options.model_dump(), **_set_keys(raw.restic_options)}),
-        exclude=exclude,
+        exclude=exclude, pre_backup=raw.pre_backup, post_backup=raw.post_backup,
     )
 
 

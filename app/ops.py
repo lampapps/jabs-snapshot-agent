@@ -298,6 +298,8 @@ def writable_paths(cfg: Config) -> list:
     for repo in {job.repo_path for job in jobs} | ({cfg.repo_path} if cfg.repo_path else set()):
         if storage.is_local_repo(repo):
             wanted.add(repo)
+    # Folders that hooks write their `output` files to; a hook cannot write anywhere else in the hardened unit.
+    wanted |= {os.path.dirname(hook.output) for job in jobs for hook in job.pre_backup + job.post_backup if hook.output}
     caches = {cfg.restic_options.cache_dir} | {job.restic_options.cache_dir for job in jobs}
     wanted |= {path for path in caches if path}
     if not any(job.restic_options.no_cache for job in jobs) and not cfg.restic_options.no_cache:

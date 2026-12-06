@@ -43,6 +43,31 @@ schedules:
 # retention policy below (or the global one).
 prune_after_backup: true
 
+# Commands to run before and after the backup, each an argument list run
+# without a shell (use ["sh", "-c", "a | b"] to get one). The program is an
+# absolute path (usually a script, see hooks/sysinfo.sh) or a bare name found
+# on PATH. They run as the service user with a minimal environment (the
+# secrets in .env are not passed on) plus JABS_JOB_ID, JABS_JOB_NAME,
+# JABS_HOOK (pre or post), JABS_DRY_RUN (0 or 1) and, for post, JABS_RESULT
+# (ok or failed). The unit cannot use sudo and may write only to the folders
+# listed by `python -m app paths`. See docs/hooks.md.
+#   command:        the program and its arguments (required)
+#   timeout:        seconds before the command is killed (default 300)
+#   on_failure:     abort (default) or ignore. A failing pre command that is
+#                   not ignored stops the job and reports it failed; a failing
+#                   post command is only logged and emailed.
+#   output:         absolute file that receives the command's stdout, replaced
+#                   only when the command succeeds
+#   run_on_dry_run: run on a dry run too (default false)
+# pre_backup:
+#   - command: ["/opt/jabs-snapshot-agent/hooks/sysinfo.sh"]
+#     timeout: 120
+#   - command: ["dpkg", "--get-selections"]
+#     output: "/opt/jabs-snapshot-agent/data/sysinfo/packages.txt"
+# post_backup:
+#   - command: ["/usr/local/bin/after-backup.sh"]
+#     on_failure: ignore
+
 # Run a quick `restic check` after each backup (default: the global setting).
 # verify_after_backup: true
 

@@ -4,7 +4,7 @@ import logging
 import time
 import uuid
 
-from . import kuma, locking, mailer, restic, settings, state, storage
+from . import hooks, kuma, locking, mailer, restic, settings, state, storage
 from .config import Config, Job
 from .dashboard import Client
 from .restic import ResticError
@@ -44,6 +44,7 @@ def run_job(job: Job, cfg: Config, client: Client, do_init: bool = False, do_pru
     start = time.time()
     try:
         result = _backup(job, cfg, client, log, password, password_file, do_init, do_prune, dry_run, start)
+        _post_hooks(job, cfg, log, result["success"], dry_run)
     finally:
         locking.release_lock(lock_file)
 
@@ -52,6 +53,14 @@ def run_job(job: Job, cfg: Config, client: Client, do_init: bool = False, do_pru
               f"{'[DRY RUN] ' if dry_run else ''}{job.name}: {'OK' if result['success'] else 'FAILED'}",
               dry_run=dry_run)
     return result["success"]
+
+
+def _post_hooks(job: Job, cfg: Config, log, success: bool, dry_run: bool) -> None:
+    """Run post_backup commands; a failure is logged and emailed but never changes the backup's result."""
+    env = hooks.hook_env(job.job_id, job.name, "post", dry_run, "ok" if success else "failed")
+    error = hooks.run_hooks(job.post_backup, "post", env, log, dry_run)
+    if error:
+        mailer.notify(cfg.email, "error", f"JABS snapshot post-backup command FAILED: {job.name}", error)
 
 
 def _backup(job, cfg, client, log, password, password_file, do_init, do_prune, dry_run, start) -> dict:
@@ -71,6 +80,15 @@ def _backup(job, cfg, client, log, password, password_file, do_init, do_prune, d
     try:
         client.send_backup_start(job.job_id, job.name, BACKUP_TYPE, target_id, target_label, run_id=run_id, dry_run=dry_run)
         log.info("###### Starting backup: %s (%s) ######", job.name, settings.machine_hostname(cfg.hostname))
+
+        if job.pre_backup:
+            client.send_backup_stage(job.job_id, job.name, BACKUP_TYPE, target_id, target_label,
+                                     "Running pre-backup commands", run_id=run_id, dry_run=dry_run)
+            pre_error = hooks.run_hooks(job.pre_backup, "pre", hooks.hook_env(job.job_id, job.name, "pre", dry_run),
+                                        log, dry_run)
+            if pre_error:
+                mailer.notify(cfg.email, "error", f"JABS snapshot backup FAILED: {job.name}", f"{tag}{pre_error}")
+                return fail(pre_error, time.time() - start)
 
         if not restic.repo_exists(job.repo_path, password, password_file, global_args=global_args):
             if not do_init:
