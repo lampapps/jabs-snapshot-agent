@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import posixpath
 import re
 import shutil
 import uuid
@@ -25,10 +26,23 @@ def credentials() -> tuple:
     return password, password_file
 
 
-def repo_path(cfg: Config) -> str:
-    if not cfg.repo_path:
+def repo_path(cfg: Config, repo: Optional[str] = None) -> str:
+    """The repository to work on: `repo` when given (one of repo_choices), else the global repo_path."""
+    chosen = repo or cfg.repo_path
+    if not chosen:
         raise ConfigError(f"no repo_path in {settings.CONFIG_PATH}")
-    return cfg.repo_path
+    return chosen
+
+
+def repo_choices(cfg: Config) -> list:
+    """Every repository the config knows, as (label, repo_path): the global one and each job's own."""
+    jobs, _ = config.load_jobs(cfg)
+    names: dict = {}
+    for job in jobs:
+        names.setdefault(job.repo_path, []).append(job.name)
+    if cfg.repo_path:
+        names.setdefault(cfg.repo_path, [])
+    return [(f"{path}  ({', '.join(users)})" if users else path, path) for path, users in names.items()]
 
 
 # ---------------------------------------------------------------- repository
@@ -56,9 +70,9 @@ def check_repository(cfg: Config, deep: bool = False, subset: Optional[str] = No
                  read_data_subset=subset, global_args=restic.global_args_from(cfg.restic_options))
 
 
-def snapshot_list(cfg: Config, job: Optional[str] = None) -> list:
-    """Snapshots of the repository, or only of one job (given as its id, name or file)."""
-    repo, (password, password_file) = repo_path(cfg), credentials()
+def snapshot_list(cfg: Config, job: Optional[str] = None, repo: Optional[str] = None) -> list:
+    """Snapshots of a repository, or only of one job (given as its id, name or file)."""
+    repo, (password, password_file) = repo_path(cfg, repo), credentials()
     tags = config.find_job(job, cfg).tags if job else None
     return restic.list_snapshots(repo, tags=tags, password=password, password_file=password_file,
                                  global_args=restic.global_args_from(cfg.restic_options))
@@ -78,13 +92,43 @@ def snapshot_files(cfg: Config, snapshot: str, path: Optional[str] = None) -> li
     return [entry["path"] for entry in entries if entry.get("path")]
 
 
+def browse_dir(cfg: Config, snapshot: str, path: str = "/", repo: Optional[str] = None) -> list:
+    """Direct children of a directory in a snapshot as {"name", "path", "type", "size"}, directories first."""
+    repo, (password, password_file) = repo_path(cfg, repo), credentials()
+    entries = restic.list_files(repo, snapshot, path=path, password=password, password_file=password_file,
+                                global_args=restic.global_args_from(cfg.restic_options))
+    parent = path.rstrip("/") or "/"
+    children = [e for e in entries if e.get("path") and e["path"] != parent
+                and (posixpath.dirname(e["path"]) or "/") == parent]
+    children.sort(key=lambda e: (e.get("type") != "dir", e.get("name", "").lower()))
+    return [{"name": e.get("name", ""), "path": e["path"], "type": e.get("type", "file"), "size": e.get("size", 0)}
+            for e in children]
+
+
+def search_snapshot(cfg: Config, snapshot: str, query: str, repo: Optional[str] = None) -> list:
+    """Paths in one snapshot matching a partial case-insensitive name, as {"path", "type"}."""
+    repo, (password, password_file) = repo_path(cfg, repo), credentials()
+    results = restic.find(repo, search.build_pattern(query), snapshot_id=snapshot, password=password,
+                          password_file=password_file, global_args=restic.global_args_from(cfg.restic_options))
+    seen: set = set()
+    matches = []
+    for entry in results:
+        for match in entry.get("matches", []):
+            path = match.get("path")
+            if path and path not in seen:
+                seen.add(path)
+                matches.append({"path": path, "type": match.get("type", "file")})
+    return matches
+
+
 def find_matches(cfg: Config, query: str) -> list:
     repo, (password, password_file) = repo_path(cfg), credentials()
     return search.find_paths(repo, query, password, password_file, restic.global_args_from(cfg.restic_options))
 
 
-def restore_snapshot(cfg: Config, snapshot: str, target: str, path: Optional[str] = None) -> None:
-    repo, (password, password_file) = repo_path(cfg), credentials()
+def restore_snapshot(cfg: Config, snapshot: str, target: str, path=None, repo: Optional[str] = None) -> None:
+    """Restore a snapshot, or the given path / list of paths, into the directory `target`."""
+    repo, (password, password_file) = repo_path(cfg, repo), credentials()
     restic.restore(repo, snapshot, target, include_path=path, password=password, password_file=password_file,
                    global_args=restic.global_args_from(cfg.restic_options))
 

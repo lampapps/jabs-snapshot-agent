@@ -116,3 +116,26 @@ def test_snapshot_host_follows_restic_options(repo, home):
     assert {s["hostname"] for s in snaps} == {"custom-host"}
     cfg = Config(repo_path=str(repo.dir))
     assert cfg.restic_options.host == ""
+
+
+def test_browse_search_and_restore_several_paths_from_another_repository(repo, home, tmp_path):
+    from app import ops
+    other = tmp_path / "other-repo"
+    write_job(home, "docs", f'job_name: docs\npaths: ["{repo.source}"]\ntags: [docs]\nrepo_path: {other}\n')
+    assert cli.main(["run", "docs", "--init"]) == 0
+    cfg = load_config()
+    assert [path for _label, path in ops.repo_choices(cfg)] == [str(other), str(repo.dir)]
+    snapshot = ops.snapshot_list(cfg, repo=str(other))[0]["short_id"]
+
+    top = ops.browse_dir(cfg, snapshot, "/", str(other))
+    assert [e["name"] for e in top] == [str(repo.source).split("/")[1]]
+    inside = ops.browse_dir(cfg, snapshot, str(repo.source), str(other))
+    assert [(e["name"], e["type"]) for e in inside] == [("docs", "dir"), ("big.bin", "file")]  # folders first
+
+    matches = ops.search_snapshot(cfg, snapshot, "REPORT", str(other))
+    assert [m["path"] for m in matches] == [f"{repo.source}/docs/report.txt"]
+
+    target = tmp_path / "out"
+    ops.restore_snapshot(cfg, snapshot, str(target), [f"{repo.source}/docs", f"{repo.source}/big.bin"], str(other))
+    base = target / str(repo.source).lstrip("/")
+    assert (base / "docs" / "report.txt").exists() and (base / "big.bin").exists()

@@ -484,7 +484,7 @@ class TestRepository:
         monkeypatch.setenv("RESTIC_PASSWORD", "pw")
         seen = []
 
-        def snapshots(cfg, job_name=None):
+        def snapshots(cfg, job_name=None, repo=None):
             seen.append(job_name)
             return [s for s in SNAPSHOTS if job_name is None or any(job_name == jid(tag) for tag in s["tags"])]
 
@@ -517,7 +517,7 @@ class TestRepository:
         assert repo[-1] == jid("alpha")
 
     def test_a_repository_problem_is_shown_in_the_tab_not_as_a_crash(self, two_jobs, monkeypatch):
-        def broken(cfg, job_name=None):
+        def broken(cfg, job_name=None, repo=None):
             raise restic.ResticError("repository does not exist")
 
         monkeypatch.setattr(ops, "snapshot_list", broken)
@@ -649,7 +649,7 @@ class TestRepository:
         assert child == [["init-repo"]]
 
     def test_nothing_selected_explains(self, two_jobs, monkeypatch):
-        monkeypatch.setattr(ops, "snapshot_list", lambda cfg, job_name=None: [])
+        monkeypatch.setattr(ops, "snapshot_list", lambda cfg, job_name=None, repo=None: [])
 
         async def scenario(app, pilot):
             await open_tab(pilot, "2")
@@ -1415,3 +1415,71 @@ class TestDeleteJob:
             await wait_for(pilot, lambda: not (settings.JOBS_DIR / "file-name.yaml").exists())
 
         drive(scenario)
+
+
+class TestSnapshotBrowser:
+    TREE = {
+        "/": [{"name": "data", "path": "/data", "type": "dir", "size": 0}],
+        "/data": [{"name": "docs", "path": "/data/docs", "type": "dir", "size": 0},
+                  {"name": "a.txt", "path": "/data/a.txt", "type": "file", "size": 5}],
+        "/data/docs": [{"name": "report.txt", "path": "/data/docs/report.txt", "type": "file", "size": 9}],
+    }
+
+    @pytest.fixture
+    def fake(self, two_jobs, monkeypatch, tmp_path):
+        monkeypatch.setenv("RESTIC_PASSWORD", "pw")
+        restored = []
+        monkeypatch.setattr(ops, "browse_dir", lambda cfg, snap, path="/", repo=None: self.TREE[path])
+        monkeypatch.setattr(ops, "search_snapshot", lambda cfg, snap, query, repo=None: [
+            {"path": "/data/docs/report.txt", "type": "file"}])
+        monkeypatch.setattr(ops, "restore_snapshot",
+                            lambda cfg, snap, target, path=None, repo=None: restored.append((snap, target, path, repo)))
+        return restored
+
+    def test_search_reveal_mark_and_restore_to_a_chosen_directory(self, fake, tmp_path):
+        from app.admin.browser import SnapshotBrowser
+        from textual.widgets import Input, Tree
+        target = tmp_path / "out"
+
+        async def scenario(app, pilot):
+            app.spawn(app.push_screen_wait, SnapshotBrowser("/other", "aaaa1111", "label"))
+            await wait_for(pilot, lambda: isinstance(app.screen, SnapshotBrowser))
+            screen = app.screen
+            await wait_for(pilot, lambda: screen.query_one(Tree).root.children)
+            screen.query_one("#search", Input).value = "REPORT"
+            screen.query_one("#search", Input).focus()
+            await pilot.press("enter")
+            await wait_for(pilot, lambda: screen._results)
+            await pilot.press("enter")                      # show the match in the tree
+            await wait_for(pilot, lambda: screen.query_one(Tree).cursor_node is not None
+                           and screen.query_one(Tree).cursor_node.data["path"] == "/data/docs/report.txt")
+            screen.action_toggle()
+            assert screen.marked == {"/data/docs/report.txt"}
+            screen.action_restore()
+            await wait_dialog(pilot, app, "Restore from aaaa1111")
+            fill(app, target=str(target))
+            await press(pilot, app, "save")
+            await wait_dialog(pilot, app, "Restore finished")
+
+        drive(scenario)
+        assert fake == [("aaaa1111", str(target), ["/data/docs/report.txt"], "/other")]
+
+
+class TestBrowserHelpers:
+    def test_minimal_drops_paths_below_a_marked_folder(self):
+        from app.admin.browser import minimal
+        assert minimal({"/a/b", "/a", "/ab", "/a/b/c"}) == ["/a", "/ab"]
+
+    def test_ancestors(self):
+        from app.admin.browser import ancestors
+        assert ancestors("/a/b/c") == ["/", "/a", "/a/b"] and ancestors("/a") == ["/"]
+
+    def test_target_must_be_a_directory_of_its_own(self, tmp_path):
+        from app.admin.browser import check_target
+        for bad in ("", "/"):
+            with pytest.raises(ValueError):
+                check_target(bad)
+        (tmp_path / "f").write_text("x")
+        with pytest.raises(ValueError):
+            check_target(str(tmp_path / "f"))
+        assert check_target(str(tmp_path / "new")) == tmp_path / "new"

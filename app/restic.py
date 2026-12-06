@@ -238,9 +238,11 @@ def find(repo_path, pattern, snapshot_id=None, password=None, password_file=None
 
 def restore(repo_path, snapshot_id, target_dir, include_path=None, password=None, password_file=None,
             global_args=None) -> None:
+    """Restore into target_dir; include_path is one path or a list of paths (everything when empty)."""
     args = ["restore", snapshot_id, "--target", target_dir]
-    if include_path:
-        args += ["--include", include_path]
+    paths = [include_path] if isinstance(include_path, str) else list(include_path or [])
+    for path in paths:
+        args += ["--include", path]
     run_restic(args, repo_path, password, password_file, global_args=global_args)
 
 

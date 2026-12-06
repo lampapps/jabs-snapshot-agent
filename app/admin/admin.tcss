@@ -65,7 +65,7 @@ RichLog {
 }
 
 /* Dialogs */
-ConfirmDialog, MessageDialog, ChoiceDialog, PickDialog, FormDialog, RunScreen {
+ConfirmDialog, MessageDialog, ChoiceDialog, PickDialog, FormDialog, RunScreen, SnapshotBrowser {
     align: center middle;
 }
 
@@ -92,6 +92,28 @@ ConfirmDialog, MessageDialog, ChoiceDialog, PickDialog, FormDialog, RunScreen {
 .dialog.run RichLog {
     height: 1fr;
     margin: 0 0 1 0;
+}
+
+.dialog.browser {
+    width: 130;
+    max-width: 98%;
+    height: 92%;
+}
+
+#browser-main {
+    height: 1fr;
+    margin: 1 0 0 0;
+}
+
+#browser-main Tree {
+    width: 1fr;
+    border: round $primary-darken-2;
+}
+
+#results {
+    width: 1fr;
+    height: 100%;
+    margin-left: 1;
 }
 
 .dialog.error {
