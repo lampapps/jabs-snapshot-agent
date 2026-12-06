@@ -102,7 +102,7 @@ class AdminApp(App):
         pane = event.pane.query(Pane).first() if event.pane is not None else None
         if pane is not None:
             pane.focus_primary()
-            self.spawn(pane.reload)
+            self.spawn(self._reload_pane, pane)
 
     def action_tab(self, tab_id: str) -> None:
         self.query_one(TabbedContent).active = tab_id
@@ -110,7 +110,12 @@ class AdminApp(App):
     def action_refresh_pane(self) -> None:
         pane = self.active_pane()
         if pane is not None:
-            self.spawn(pane.reload)
+            self.spawn(self._reload_pane, pane)
+
+    async def _reload_pane(self, pane: Pane) -> None:
+        """Refresh a tab after re-reading .env, so a password or URL changed outside the console is picked up."""
+        settings.reload_env()
+        await pane.reload()
 
     # ---------------------------------------------------------------- running work
 

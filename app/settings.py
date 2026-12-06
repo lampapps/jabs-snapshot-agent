@@ -48,6 +48,12 @@ def load_env() -> None:
     load_dotenv(ENV_PATH)
 
 
+def reload_env() -> None:
+    """Re-read .env, its values winning over what the process already has. The admin console runs for a long time and
+    the file may change under it (edited elsewhere, restored); a key removed from the file keeps its old value."""
+    load_dotenv(ENV_PATH, override=True)
+
+
 def env_mode() -> str:
     """'development' or 'production' (default), from ENV_MODE."""
     return os.environ.get("ENV_MODE", "production")

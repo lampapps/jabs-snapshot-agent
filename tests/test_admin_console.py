@@ -138,6 +138,19 @@ class TestStartup:
         drive(scenario)
 
 
+class TestEnvReload:
+    def test_the_restic_password_changed_outside_the_console_is_picked_up_when_a_tab_opens(self, home, monkeypatch):
+        monkeypatch.setenv("RESTIC_PASSWORD", "")
+
+        async def scenario(app, pilot):
+            assert not settings.restic_password()[0]
+            (home / ".env").write_text("RESTIC_PASSWORD=secret\n", encoding="utf-8")
+            await open_tab(pilot, "2")
+            await wait_for(pilot, lambda: settings.restic_password()[0])
+
+        drive(scenario)
+
+
 class TestJobs:
     def test_lists_jobs_with_schedule_next_run_and_last_result(self, two_jobs):
         state.record_run(jid("alpha"), {"success": True, "finished_at": 1_800_000_000})
