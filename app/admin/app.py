@@ -71,6 +71,8 @@ class AdminApp(App):
         self.capture = capture or Capture()
         self.unit_base: Optional[str] = None
         self._unit_checked = False
+        self._who = ""
+        self._restart_for: Optional[str] = None
 
     # ---------------------------------------------------------------- layout
 
@@ -92,7 +94,21 @@ class AdminApp(App):
             user = getpass.getuser()
         except (KeyError, OSError):
             user = "?"
-        self.sub_title = f"{user} \u00b7 {settings.BASE_DIR}"
+        self._who = f"{user} \u00b7 {settings.BASE_DIR}"
+        self.sub_title = self._who
+        self.set_interval(10, self._check_restart)
+
+    def _check_restart(self) -> None:
+        """An update run elsewhere (the command line, git) replaces the code on disk but not the code this console
+        loaded; say so instead of letting it validate with old rules."""
+        on_disk = settings.read_version(settings.VERSION_PATH)
+        if on_disk in ("unknown", settings.VERSION) or on_disk == self._restart_for:
+            return
+        self._restart_for = on_disk
+        self.sub_title = f"RESTART NEEDED (running {settings.VERSION}, installed {on_disk}) \u00b7 {self._who}"
+        self.notify(f"The code was updated to {on_disk} while this console was open (it is running "
+                    f"{settings.VERSION}). Quit (q) and reopen it.", title="Restart the console", severity="warning",
+                    timeout=30)
 
     def active_pane(self) -> Optional[Pane]:
         pane = self.query_one(TabbedContent).active_pane

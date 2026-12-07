@@ -23,7 +23,8 @@ def read_version(path: Path) -> str:
 
 
 # The code's own file, not under JABS_HOME.
-VERSION = read_version(Path(__file__).resolve().parent.parent / "VERSION")
+VERSION_PATH = Path(__file__).resolve().parent.parent / "VERSION"
+VERSION = read_version(VERSION_PATH)
 AGENT_TYPE = "Snapshot"
 
 # JABS_HOME relocates everything the agent owns (used by tests and side-by-side installs).

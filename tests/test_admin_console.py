@@ -116,6 +116,28 @@ def child(monkeypatch):
     return seen
 
 
+class TestRestartWarning:
+    def test_warns_once_when_the_code_on_disk_is_newer_than_the_running_console(self, home, monkeypatch):
+        version_file = home / "VERSION"
+        version_file.write_text("1.0.0\n", encoding="utf-8")
+        monkeypatch.setattr(settings, "VERSION_PATH", version_file)
+        monkeypatch.setattr(settings, "VERSION", "1.0.0")
+
+        async def scenario(app, pilot):
+            shown = []
+            monkeypatch.setattr(app, "notify", lambda *a, **k: shown.append(a))
+            app._check_restart()
+            assert "RESTART" not in app.sub_title
+            version_file.write_text("1.0.1\n", encoding="utf-8")
+            app._check_restart()
+            assert "RESTART NEEDED" in app.sub_title and "1.0.1" in app.sub_title
+            assert len(shown) == 1
+            app._check_restart()
+            assert len(shown) == 1
+
+        drive(scenario)
+
+
 class TestStartup:
     def test_opens_on_jobs_and_switches_tabs_with_number_keys(self, home):
         async def scenario(app, pilot):
