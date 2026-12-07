@@ -225,7 +225,7 @@ class AdminApp(App):
                             "from cron or another scheduler.")
             return
         detected = await self.service_base()
-        base = detected or self.unit or service.DEFAULT_BASE
+        base = detected or self.unit or service.default_base()
         current = service.installed_options(base) if detected else {"user": "", "read_all": False}
         verb = "Reinstall" if detected else "Install"
 

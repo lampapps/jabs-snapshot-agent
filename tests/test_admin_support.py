@@ -302,13 +302,18 @@ class TestService:
         monkeypatch.setattr(service, "_run", fake)
         assert service.detect_base() == "jabs-snapshot-agent-nas"
 
-    def test_a_single_candidate_is_used_and_several_are_not_guessed(self, monkeypatch):
+    def test_a_lone_unit_of_another_install_is_never_taken_over(self, monkeypatch):
         monkeypatch.setattr(service, "available", lambda: True)
-        monkeypatch.setattr(service, "_run", FakeSystemctl({"list-unit-files": "jabs-snapshot-agent.service static\n"}))
-        assert service.detect_base() == "jabs-snapshot-agent"
-        monkeypatch.setattr(service, "_run", FakeSystemctl(
-            {"list-unit-files": "jabs-snapshot-agent.service static\njabs-snapshot-agent-b.service static\n"}))
+        monkeypatch.setattr(service, "_run", FakeSystemctl({
+            "list-unit-files": "jabs-snapshot-agent.service static\n",
+            "show jabs-snapshot-agent.service": "WorkingDirectory=/elsewhere\n"}))
         assert service.detect_base() is None
+
+    def test_a_second_install_gets_a_name_of_its_own(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(service, "CODE_DIR", tmp_path / "jabs-snapshot-agent-dev")
+        assert service.default_base() == "jabs-snapshot-agent-dev"
+        monkeypatch.setattr(service, "CODE_DIR", tmp_path / "checkout")
+        assert service.default_base() == "jabs-snapshot-agent"
 
     def test_not_on_systemd(self, monkeypatch):
         monkeypatch.setattr(service, "available", lambda: False)

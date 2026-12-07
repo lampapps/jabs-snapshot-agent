@@ -128,3 +128,11 @@ class TestSetupScript:
         ignored = subprocess.run(["git", "-C", str(REPO_ROOT), "check-ignore", "-q", "config/common_exclude.yaml"],
                                  check=False)
         assert ignored.returncode == 0
+
+
+class TestInstallGuard:
+    def test_units_of_another_install_are_not_overwritten(self, tmp_path):
+        (tmp_path / "jabs-snapshot-agent.service").write_text("[Service]\nWorkingDirectory=/opt/other\n", encoding="utf-8")
+        result = run(REPO_ROOT / "deploy" / "install.sh", "--name", "jabs-snapshot-agent", "--user", "nobody",
+                     env={**os.environ, "JABS_UNIT_DIR": str(tmp_path)})
+        assert result.returncode != 0 and "belongs to the install in /opt/other" in result.stderr

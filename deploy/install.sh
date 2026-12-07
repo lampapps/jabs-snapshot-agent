@@ -67,7 +67,7 @@ render() {  # render SRC DEST
 
 # The command is ours to replace only if it points at this directory; never overwrite another program or install.
 install_wrapper() {
-    local target=$BIN_DIR/$NAME tmp
+    local target=$BIN_DIR/$NAME tmp=""
     if [[ -e $target ]] && ! grep -qF -e "# JABS wrapper for $APP_DIR (" -e "$APP_DIR/.venv/bin/python" "$target"; then
         die "$target exists and is not the command of this install; use --name, --bin-dir or --no-wrapper"
     fi
@@ -148,6 +148,13 @@ if [[ -n $RENDER_ONLY ]]; then
     exit 0
 fi
 
+# Never take over the units of another install (for example a development clone next to production).
+if [[ -r $INSTALLED_UNIT ]]; then
+    OTHER=$(sed -n 's/^WorkingDirectory=//p' "$INSTALLED_UNIT" | head -n 1)
+    [[ -z $OTHER || $OTHER == "$APP_DIR" ]] \
+        || die "$INSTALLED_UNIT belongs to the install in $OTHER, not $APP_DIR; use --name to give this install its own units"
+fi
+
 [[ $EUID -eq 0 ]] || die "run with sudo"
 id "$SERVICE_USER" >/dev/null 2>&1 || die "user $SERVICE_USER does not exist"
 [[ -x $APP_DIR/.venv/bin/python ]] || die "no .venv found; run ./setup.sh first"
@@ -164,7 +171,7 @@ runuser -u "$SERVICE_USER" -- "$APP_DIR/.venv/bin/python" -m app config \
 
 RW=$(rw_paths)
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "${tmp:-}"' EXIT
 for pair in "${UNITS[@]}"; do
     render "$APP_DIR/deploy/${pair#*:}" "$tmp"
     install -m 0644 -o root -g root "$tmp" "$UNIT_DIR/${pair%%:*}"

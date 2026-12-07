@@ -1,6 +1,7 @@
 """Reading and controlling the systemd units that run the agent."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,13 @@ ACTIONS = ("start", "stop", "restart", "enable", "disable")
 UNIT_DIR = Path("/etc/systemd/system")
 CODE_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_BASE = "jabs-snapshot-agent"
+
+
+def default_base() -> str:
+    """The unit name to install under when none exists yet: this directory's name if it extends the default
+    (a second install such as jabs-snapshot-agent-dev), so it never claims another install's units."""
+    name = CODE_DIR.name
+    return name if name.startswith(DEFAULT_BASE) and re.fullmatch(r"[a-z][a-z0-9-]*", name) else DEFAULT_BASE
 
 
 def _run(args: list) -> subprocess.CompletedProcess:
@@ -51,7 +59,7 @@ def detect_base(override: Optional[str] = None) -> Optional[str]:
     for name in names:
         if _show(f"{name}.service", "WorkingDirectory").get("WorkingDirectory") == str(CODE_DIR):
             return name
-    return names[0] if len(names) == 1 else None
+    return None
 
 
 def unit_names(base: str) -> list:
