@@ -70,11 +70,17 @@ def _run_one(hook: Hook, env: dict, log: logging.Logger | logging.LoggerAdapter,
     """Run one hook; return why it failed, or None when it succeeded or was stopped."""
     # The command's stderr (and its stdout, unless `output` takes that) goes to a file, not a pipe, so a flood of
     # output can never stall it or fill memory; only the tail is read back.
+    if hook.dir:
+        env = {**env, "JABS_HOOK_DIR": hook.dir.rstrip("/") or "/"}
     captured = tempfile.TemporaryFile()
     stdout, partial = captured, None
+    # strftime codes in the file name (e.g. %Y-%m-%d) are expanded at run time; the folder never has any.
+    target = time.strftime(hook.output) if hook.output else None
     try:
-        if hook.output:
-            folder = os.path.dirname(hook.output)
+        if hook.dir:
+            os.makedirs(hook.dir, exist_ok=True)
+        if target:
+            folder = os.path.dirname(target)
             os.makedirs(folder, exist_ok=True)
             handle, partial = tempfile.mkstemp(dir=folder, prefix=".jabs-hook-")
             stdout = os.fdopen(handle, "wb")
@@ -96,8 +102,8 @@ def _run_one(hook: Hook, env: dict, log: logging.Logger | logging.LoggerAdapter,
             return f"timed out after {hook.timeout}s" + _detail(tail)
         if outcome != 0:
             return f"exited with status {outcome}" + _detail(tail)
-        if hook.output:
-            os.replace(partial, hook.output)
+        if target:
+            os.replace(partial, target)
             partial = None
         return None
     except OSError as exc:

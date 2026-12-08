@@ -163,3 +163,24 @@ class TestInTheRunner:
         run(job=make_job(pre_backup=[sh(f"touch {marker}")]), dry_run=True)
         assert not marker.exists()
 
+
+    def test_hook_folders_are_writable_paths(self, home):
+        from app import ops
+        write_config(home)
+        write_job(home, "sys", "paths: [/etc]\npre_backup:\n  - command: [/bin/true]\n    dir: /var/lib/jabs/work/\n"
+                               "    writable: [/var/lib/jabs/more]\n    output: /var/lib/jabs/o/a.txt\n")
+        wanted = ops.writable_paths(config.load_config())
+        assert {"/var/lib/jabs/work", "/var/lib/jabs/more", "/var/lib/jabs/o"} <= set(wanted)
+
+    def test_date_codes_in_the_file_name_only(self, tmp_path):
+        hook = Hook(command=["/bin/echo", "x"], output=str(tmp_path / "db-%Y-%m-%d.txt"))
+        assert hooks.run_hooks([hook], "pre", {}, LOG) is None
+        assert [p.name for p in tmp_path.iterdir()] == [time.strftime("db-%Y-%m-%d.txt")]
+        with pytest.raises(ValueError):
+            Hook(command=["/bin/true"], output="/var/%Y/db.txt")
+
+    def test_dir_is_created_and_passed_to_the_command(self, tmp_path):
+        folder = tmp_path / "work"
+        hook = Hook(command=["/bin/sh", "-c", 'echo "$JABS_HOOK_DIR" > "$JABS_HOOK_DIR/seen"'], dir=str(folder))
+        assert hooks.run_hooks([hook], "pre", {}, LOG) is None
+        assert (folder / "seen").read_text().strip() == str(folder)

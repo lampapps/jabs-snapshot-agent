@@ -1,5 +1,6 @@
 """Typed, validated configuration: config/config.yaml and one YAML file per job in config/jobs/."""
 
+import os
 import re
 from pathlib import Path
 from typing import Any, Literal, Optional, Union
@@ -151,7 +152,23 @@ class Hook(_Model):
     timeout: int = Field(300, gt=0, le=86400)    # seconds; the command is killed after this
     on_failure: Literal["abort", "ignore"] = "abort"
     output: Optional[str] = None                 # absolute file that receives the command's stdout
+    dir: Optional[str] = None                    # absolute folder the command works in: created, writable, JABS_HOOK_DIR
+    writable: list[str] = Field(default_factory=list)  # absolute folders the command writes to itself
     run_on_dry_run: bool = False
+
+    @field_validator("dir")
+    @classmethod
+    def _dir_absolute(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and (not value.startswith("/") or "\0" in value):
+            raise ValueError("must be an absolute path to a folder")
+        return value
+
+    @field_validator("writable")
+    @classmethod
+    def _writable_absolute(cls, value: list[str]) -> list[str]:
+        if not all(part.startswith("/") and "\0" not in part for part in value):
+            raise ValueError("every folder must be an absolute path")
+        return value
 
     @field_validator("command")
     @classmethod
@@ -167,6 +184,8 @@ class Hook(_Model):
     def _output_absolute(cls, value: Optional[str]) -> Optional[str]:
         if value is not None and (not value.startswith("/") or value.endswith("/") or "\0" in value):
             raise ValueError("must be an absolute path to a file")
+        if value is not None and "%" in os.path.dirname(value):
+            raise ValueError("date codes such as %Y-%m-%d are allowed in the file name only, not in the folder")
         return value
 
 

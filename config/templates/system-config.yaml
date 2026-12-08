@@ -46,12 +46,17 @@ prune_after_backup: true
 # list, run without a shell. Change the path if the agent is installed
 # somewhere else.
 pre_backup:
-  - command: ["/opt/jabs-snapshot-agent/hooks/sysinfo.sh", "/opt/jabs-snapshot-agent/data/sysinfo"]
-    timeout: 120
-  # A plain command can write its output to a file instead of using a script.
-  # The folder must exist or be creatable, and the unit may write only to
-  # folders listed by `python -m app paths` (run `sudo deploy/install.sh` after
-  # adding one).
+  - command: ["/opt/jabs-snapshot-agent/hooks/sysinfo.sh"]   # the program and its arguments
+    # Working folder: created if needed, made writable for the unit (run
+    # `sudo deploy/install.sh` after changing it) and passed to the script as
+    # JABS_HOOK_DIR, which is where sysinfo.sh writes its summary.
+    dir: "/opt/jabs-snapshot-agent/data/sysinfo"
+    timeout: 120                                              # seconds before the command is killed
+  # A plain command can write its stdout to a file (`output`) instead of using
+  # a script. The file is replaced only when the command succeeds, and its
+  # folder is made writable like `dir`. strftime codes in the file name are
+  # expanded, e.g. packages-%Y-%m-%d.txt. `writable: [folder, ...]` makes more
+  # folders writable. See docs/hooks.md for every option.
   # - command: ["dpkg", "--get-selections"]
   #   output: "/opt/jabs-snapshot-agent/data/sysinfo/packages.txt"
 

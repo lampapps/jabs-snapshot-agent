@@ -56,15 +56,32 @@ prune_after_backup: true
 #   on_failure:     abort (default) or ignore. A failing pre command that is
 #                   not ignored stops the job and reports it failed; a failing
 #                   post command is only logged and emailed.
+#   dir:            absolute working folder for the command. It is created if
+#                   needed, made writable for the unit and passed to the
+#                   command as JABS_HOOK_DIR, so a script that writes files
+#                   needs the path only here. Run `sudo deploy/install.sh`
+#                   after adding or changing one.
 #   output:         absolute file that receives the command's stdout, replaced
-#                   only when the command succeeds
+#                   only when the command succeeds. strftime codes in the file
+#                   name (not the folder) are expanded at run time, e.g.
+#                   packages-%Y-%m-%d.txt; old files are not deleted.
+#   writable:       more absolute folders the command writes to itself (made
+#                   writable for the unit like dir)
 #   run_on_dry_run: run on a dry run too (default false)
 # pre_backup:
+#   # A script that writes into its dir.
 #   - command: ["/opt/jabs-snapshot-agent/hooks/sysinfo.sh"]
+#     dir: "/opt/jabs-snapshot-agent/data/sysinfo"
 #     timeout: 120
+#   # A plain command whose stdout goes to a file.
 #   - command: ["dpkg", "--get-selections"]
 #     output: "/opt/jabs-snapshot-agent/data/sysinfo/packages.txt"
 # post_backup:
+#   # Keep the newest 14 files matching the pattern in dir (arguments: pattern,
+#   # number to keep); nothing is deleted unless the job succeeded.
+#   - command: ["/opt/jabs-snapshot-agent/hooks/prune-old-files.sh", "dump-*.sql.gz", "14"]
+#     dir: "/srv/dumps"
+#     on_failure: ignore
 #   - command: ["/usr/local/bin/after-backup.sh"]
 #     on_failure: ignore
 

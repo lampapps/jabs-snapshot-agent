@@ -2,7 +2,7 @@
 # Example pre_backup command: write a summary of this machine into a folder that a snapshot job then backs up, so a
 # restore or an OS upgrade has the facts that are not files (installed packages, disk layout, enabled services).
 #
-# Usage: sysinfo.sh [FOLDER]      (default: <this repository>/data/sysinfo)
+# Usage: sysinfo.sh [FOLDER]      (default: the hook's `dir` (JABS_HOOK_DIR), else <this repository>/data/sysinfo)
 #
 # Runs as the service user, so it uses only commands that need no privileges. Each part is best effort: a missing
 # tool or a failing command is noted in that part's file and never fails the backup. Add or remove parts to suit
@@ -10,7 +10,7 @@
 
 set -uo pipefail
 
-DIR=${1:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/sysinfo"}
+DIR=${1:-${JABS_HOOK_DIR:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/sysinfo"}}
 mkdir -p "$DIR" || exit 1
 
 capture() {  # capture FILE COMMAND [ARGS...]: the command's output (and errors) replace FILE

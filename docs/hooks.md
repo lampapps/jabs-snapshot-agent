@@ -4,7 +4,8 @@ A job can run commands before the backup (`pre_backup`) and after it (`post_back
 
 ```yaml
 pre_backup:
-  - command: ["/opt/jabs-snapshot-agent/hooks/sysinfo.sh", "/opt/jabs-snapshot-agent/data/sysinfo"]
+  - command: ["/opt/jabs-snapshot-agent/hooks/sysinfo.sh"]
+    dir: "/opt/jabs-snapshot-agent/data/sysinfo"   # the script writes here (JABS_HOOK_DIR)
     timeout: 120
   - command: ["dpkg", "--get-selections"]          # or a plain command ...
     output: "/opt/jabs-snapshot-agent/data/sysinfo/packages.txt"   # ... whose stdout goes to a file
@@ -18,7 +19,9 @@ post_backup:
 | `command` | The program and its arguments, as a list. Required. The program is an absolute path (usually a script) or a bare name found on `PATH`; `./x.sh` is refused. |
 | `timeout` | Seconds before the command and everything it started are killed. Default 300. |
 | `on_failure` | `abort` (default) or `ignore`. |
-| `output` | Absolute file that receives the command's stdout. It is replaced only when the command succeeds, and its folder is created if needed. |
+| `output` | Absolute file that receives the command's stdout. It is replaced only when the command succeeds, and its folder is created if needed. The file name (not the folder) may hold `strftime` date codes, e.g. `packages-%Y-%m-%d.txt`, expanded when the hook runs; old files are not deleted (see [Keeping the newest files](#keeping-the-newest-files)). |
+| `dir` | Absolute working folder for the command: created if needed, added to the unit's writable directories and passed as `JABS_HOOK_DIR`. Use it for any command that writes files, so the folder is set once. |
+| `writable` | Absolute folders the command writes to itself, beyond `dir` and `output`. They are added to the unit's writable directories. |
 | `run_on_dry_run` | Run on a dry run too. Default `false`: a dry run skips the commands. |
 
 ## How it runs
@@ -34,11 +37,12 @@ post_backup:
 | `JABS_JOB_ID`, `JABS_JOB_NAME` | The job's id and display name |
 | `JABS_HOOK` | `pre` or `post` |
 | `JABS_DRY_RUN` | `1` on a dry run, else `0` |
+| `JABS_HOOK_DIR` | The hook's `dir`, when set |
 | `JABS_RESULT` | Post only: `ok` or `failed` |
 
 ## Privileges and the hardened service
 
-The service and the run unit are hardened (see [Installing](install.md)): `NoNewPrivileges` means **`sudo` does not work inside a command**, and `ProtectSystem=strict` means a command can write only to the folders listed by `python -m app paths` (the agent's `data/`, local repositories and the restic cache). The folder of every `output` is added to that list, so run `sudo deploy/install.sh` after adding or changing one. A script that needs to write elsewhere, or to run as root, belongs in a separate root-owned timer or service that writes into `data/`.
+The service and the run unit are hardened (see [Installing](install.md)): `NoNewPrivileges` means **`sudo` does not work inside a command**, and `ProtectSystem=strict` means a command can write only to the folders listed by `python -m app paths` (the agent's `data/`, local repositories and the restic cache). The folder of every `output`, every `dir` and every `writable` entry is added to that list, so run `sudo deploy/install.sh` after adding or changing one. A script that needs to write elsewhere, or to run as root, belongs in a separate root-owned timer or service that writes into `data/`.
 
 Files the service user cannot read (crontabs of other users, `/etc/crypttab`, `/etc/netplan`) can be read by a job when the units were installed with `--read-all`; the commands themselves get the same capability.
 
@@ -49,3 +53,16 @@ The `system-config` [template](configuration.md#job-templates) backs up only the
 ```bash
 restic -r REPO dump latest /etc/fstab --tag JOB_TAG
 ```
+
+## Keeping the newest files
+
+A hook that writes a new, dated file on every run (a database dump, say) needs something to delete the old ones. [hooks/prune-old-files.sh](../hooks/prune-old-files.sh) is a `post_backup` command that keeps the newest N files matching a pattern:
+
+```yaml
+post_backup:
+  - command: ["/opt/jabs-snapshot-agent/hooks/prune-old-files.sh", "dump-*.sql.gz", "14"]   # pattern, number to keep
+    dir: "/srv/dumps"                                                                       # the folder to prune
+    on_failure: ignore
+```
+
+The folder is the hook's `dir`; it can also be given as the first argument (`DIR PATTERN KEEP`). The script looks only at matching files directly in that folder, orders them by modification time, and deletes nothing unless the job succeeded (`JABS_RESULT` is `ok`), so a run of failures never costs you the good copies. The folder must be writable for the unit, which `dir` takes care of.
