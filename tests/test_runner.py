@@ -155,10 +155,12 @@ class TestVerifyAndPrune:
         assert env.restic_calls("check") == []
 
     def test_a_failing_check_alerts_but_the_backup_stays_successful(self, env):
-        env.fail("check", "bad pack")
+        env.fail("check", "bad pack\npack 1234 damaged")
         client = Recorder()
         assert run(client=client) is True
         assert client.first("send_check_result")[2]["success"] is False
+        assert client.first("send_check_result")[2]["error_message"] == "bad pack"
+        assert "pack 1234 damaged" in env.notices[-1][2]
         assert ("error", "JABS snapshot repository check FAILED: jim-home") == env.notices[-1][:2]
 
     def test_prune_uses_the_retention_and_reports_removed_snapshots(self, env):

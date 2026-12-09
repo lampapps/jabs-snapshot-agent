@@ -55,15 +55,31 @@ def _repo_env(repo_path: str, password: Optional[str] = None, password_file: Opt
     return env
 
 
-def run_restic(args, repo_path, password=None, password_file=None, capture_json=False, global_args=None):
-    """Run `restic <args>` against repo_path and return stdout (or parsed JSON when capture_json)."""
+MAX_ERROR_STDOUT_LINES = 50
+
+
+def _tail_lines(text: str, limit: int = MAX_ERROR_STDOUT_LINES) -> str:
+    lines = [line for line in text.strip().splitlines() if line.strip()]
+    if len(lines) > limit:
+        lines = [f"... {len(lines) - limit} earlier line(s) omitted"] + lines[-limit:]
+    return "\n".join(lines)
+
+
+def run_restic(args, repo_path, password=None, password_file=None, capture_json=False, global_args=None,
+               stdout_in_error=False):
+    """Run `restic <args>` against repo_path and return stdout (or parsed JSON when capture_json).
+
+    stdout_in_error adds the tail of stdout to a failure; `restic check` lists the damaged items there.
+    """
     env = _repo_env(repo_path, password, password_file)
     binary = settings.restic_bin()
     try:
         result = subprocess.run([binary, *(global_args or []), *args], env=env, capture_output=True,
                                 text=True, check=True)
     except subprocess.CalledProcessError as exc:
-        raise ResticError(f"restic {' '.join(args)} failed (exit {exc.returncode}): {exc.stderr.strip()}") from exc
+        message = f"restic {' '.join(args)} failed (exit {exc.returncode}): {exc.stderr.strip()}"
+        details = _tail_lines(exc.stdout or "") if stdout_in_error else ""
+        raise ResticError(f"{message}\n{details}" if details else message) from exc
     except FileNotFoundError as exc:
         raise ResticError(f"restic binary not found: {binary}") from exc
     return parse_json_output(result.stdout) if capture_json else result.stdout
@@ -258,7 +274,7 @@ def check(repo_path, password=None, password_file=None, read_data=False, read_da
         args.append(f"--read-data-subset={read_data_subset}")
     elif read_data:
         args.append("--read-data")
-    run_restic(args, repo_path, password, password_file, global_args=global_args)
+    run_restic(args, repo_path, password, password_file, global_args=global_args, stdout_in_error=True)
 
 
 def stats(repo_path, mode="restore-size", snapshot=None, tags=None, host=None, paths=None, password=None,

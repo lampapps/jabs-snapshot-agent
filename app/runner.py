@@ -174,7 +174,7 @@ def _quick_check(job, cfg, client, log, password, password_file, global_args, ru
         # The backup just taken is still good, but a failing check is worth an alert.
         log.error("Quick repository check FAILED: %s", exc)
         client.send_check_result(job.job_id, job.name, BACKUP_TYPE, target_id, target_label, run_id, success=False,
-                                 error_message=str(exc), dry_run=dry_run)
+                                 error_message=str(exc).splitlines()[0], dry_run=dry_run)
         mailer.notify(cfg.email, "error", f"JABS snapshot repository check FAILED: {job.name}",
                       f"{tag}Quick repository check after backup of {job.name} failed: {exc}\nRepo: {job.repo_path}")
 

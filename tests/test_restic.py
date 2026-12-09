@@ -51,6 +51,16 @@ class TestRunRestic:
         with pytest.raises(ResticError, match="repository not found"):
             restic.run_restic(["snapshots"], "/tmp/repo")
 
+    def test_a_failed_check_lists_what_restic_printed_on_stdout(self, monkeypatch):
+        def boom(cmd, **kwargs):
+            raise subprocess.CalledProcessError(1, cmd, output="error: pack 1234 damaged\n", stderr="Fatal: errors")
+        monkeypatch.setattr(restic.subprocess, "run", boom)
+        with pytest.raises(ResticError, match="Fatal: errors\npack 1234 damaged|Fatal: errors\nerror: pack 1234"):
+            restic.check("/tmp/repo")
+        with pytest.raises(ResticError) as other:
+            restic.run_restic(["snapshots"], "/tmp/repo")
+        assert "pack 1234" not in str(other.value)
+
     def test_missing_binary(self, monkeypatch):
         def missing(cmd, **kwargs):
             raise FileNotFoundError()
