@@ -94,10 +94,6 @@ def control_command(action: str, unit: str) -> list:
     return command if os.geteuid() == 0 else ["sudo", *command]
 
 
-def journal_command(unit: str) -> list:
-    return ["journalctl", "-u", unit, "-f", "-n", "200", "-o", "short-iso", "--no-pager"]
-
-
 def installed_options(base: str) -> dict:
     """{'user', 'read_all'} read from the installed unit file, so a reinstall keeps the choices made earlier."""
     options = {"user": "", "read_all": False}

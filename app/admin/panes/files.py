@@ -2,6 +2,7 @@
 
 import asyncio
 import datetime
+import socket
 from typing import Optional
 
 from textual import on
@@ -10,6 +11,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.widgets import Button, DataTable, Static
 
+from ... import settings
 from .. import editing
 from ..app import Pane
 from ..checks import check_file, managed_files, mode_text
@@ -28,9 +30,7 @@ class FilesPane(Pane):
         self._results: dict = {}
 
     def compose(self) -> ComposeResult:
-        yield Static("Files are edited in your system editor ($VISUAL, $EDITOR or the system default) and checked "
-                     "when you leave it. The agent reads them at the start of every run, so a valid edit applies at "
-                     "the next tick.", markup=False, classes="note")
+        yield Static("", id="files-note", markup=False, classes="note")
         yield DataTable(id="files-table", cursor_type="row", zebra_stripes=True)
         yield Static("", id="files-detail", markup=False, classes="detail")
         with Horizontal(classes="buttons"):
@@ -48,6 +48,12 @@ class FilesPane(Pane):
         return next((e for e in managed_files() if e["key"] == key), None)
 
     async def reload(self) -> None:
+        version = settings.read_version(settings.VERSION_PATH)
+        self.query_one("#files-note", Static).update(
+            f"JABS snapshot agent {version} on {socket.gethostname()} (VERSION file). "
+            "Files are edited in your system editor ($VISUAL, $EDITOR or the system default) and checked "
+            "when you leave it. The agent reads them at the start of every run, so a valid edit applies at "
+            "the next tick.")
         entries = managed_files()
         self._results = {e["key"]: await asyncio.to_thread(check_file, e) for e in entries}
         table = self.query_one(DataTable)

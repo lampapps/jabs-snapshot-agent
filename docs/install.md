@@ -64,7 +64,7 @@ The [admin console](admin-console.md) page lists every tab.
    sudo /opt/jabs-snapshot-agent/deploy/install.sh --read-all
    ```
 
-7. **Check it.** Tab `5` Service shows the service and timer and `l` follows the journal; tab `4` Diagnostics `t` runs a tick now.
+7. **Check it.** Tab `5` Service shows the service and timer and the journal of the selected one (`/` filters it, `f` pauses it); tab `4` Diagnostics `t` runs a tick now.
 
 Every step can also be done on the command line (`jabs-snapshot-agent config`, `init-repo`, `run JOB --dry-run`; see [Commands](usage.md#commands)), and `config` checks everything at once.
 

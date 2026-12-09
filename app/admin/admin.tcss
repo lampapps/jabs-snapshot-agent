@@ -42,8 +42,38 @@ RichLog {
     border: round $primary-darken-2;
 }
 
+#units {
+    height: auto;
+    max-height: 8;
+}
+
 #journal {
-    height: 2fr;
+    height: 1fr;
+    min-height: 6;
+    border: round $primary-darken-2;
+}
+
+#journal-filters {
+    height: auto;
+    margin-top: 1;
+}
+
+#journal-filters Select {
+    width: 24;
+    margin-right: 1;
+}
+
+#journal-filters Input {
+    width: 1fr;
+    margin-right: 1;
+}
+
+#journal-filters Checkbox {
+    margin-right: 1;
+}
+
+#journal-filters Button {
+    margin-right: 1;
 }
 
 #docs-layout {

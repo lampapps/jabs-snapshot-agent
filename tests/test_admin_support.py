@@ -1,4 +1,5 @@
 import argparse
+import json
 import logging
 import os
 import stat
@@ -9,7 +10,7 @@ import pytest
 
 from app import __main__ as cli
 from app import admin, config, ops, settings
-from app.admin import checks, editor, logs, runscreen, service, unitfollow, util
+from app.admin import checks, editor, journal, logs, runscreen, service, unitfollow, util
 from app.admin.panes import PANES
 
 from .conftest import write_config, write_job, jid
@@ -355,10 +356,6 @@ class TestService:
         assert command[2:] == ["--name", "jabs-x", "--user", "jim", "--read-all"]
         assert "--read-all" not in service.install_command("jabs-x", "jim", False)
 
-    def test_journal_command_follows_the_unit(self):
-        command = service.journal_command("u.service")
-        assert command[:3] == ["journalctl", "-u", "u.service"] and "-f" in command
-
     def test_the_run_unit_is_found_by_its_template_file(self, tmp_path, monkeypatch):
         monkeypatch.setattr(service, "UNIT_DIR", tmp_path)
         assert service.run_unit_installed("jabs-x") is False
@@ -378,6 +375,51 @@ class TestService:
     def test_follow_command_passes_the_previous_invocation(self):
         assert service.follow_command("u.service", "abc")[-3:] == ["app.admin.unitfollow", "u.service", "abc"]
         assert service.follow_command("u.service", "")[-1] == "-"
+
+
+class TestJournal:
+    def test_command_reads_one_unit_for_a_range_and_can_follow(self):
+        command = journal.journal_command("u.service", "-7d")
+        assert command[:3] == ["journalctl", "-u", "u.service"] and "-f" in command
+        assert command[command.index("--since") + 1] == "-7d"
+        assert "-f" not in journal.journal_command("u", follow=False)
+        assert journal.DEFAULT_RANGE == "-24h"
+
+    def test_entries_are_parsed_and_unsafe_text_is_cleaned(self):
+        entry = journal.parse_entry('{"__REALTIME_TIMESTAMP":"2000000","PRIORITY":"3","MESSAGE":"x\\u001b]0;t\\u0007red"}')
+        assert entry["priority"] == 3 and entry["time"] == 2.0 and "\x1b" not in entry["raw"]
+        assert journal.parse_entry("-- No entries --")["text"] == "-- No entries --"
+        assert journal.parse_entry('{"MESSAGE":[104,105]}')["text"] == "hi"
+        assert len(journal.clean("y" * 5000)) == 2000
+
+    def test_colour_codes_are_kept_and_other_escapes_dropped(self):
+        entry = journal.parse_entry(json.dumps({"MESSAGE": "\x1b[0;32m[INFO]\x1b[0m ok \x1b[2J\x1b]0;x\x07"}))
+        assert entry["ansi"] and "\x1b" not in entry["text"] and entry["text"].startswith("[INFO] ok")
+        text = journal.render(entry)
+        assert text.plain.startswith("[INFO] ok") and text.spans[0].style.color.number == 2
+
+    def test_severity_comes_from_the_priority_then_the_level_word(self):
+        assert journal.severity("boom", 3) == 3
+        assert journal.severity("2026 - ERROR - boom", 6) == 3
+        assert journal.severity("2026 - WARNING - hmm", 6) == 4
+        assert journal.severity("0 failed", 6) == 6
+        assert journal.level_style("Finished x.service - y.", 6) == "green"
+        assert journal.level_style("Starting x.service", 6) == "cyan"
+
+    def test_plain_lines_get_token_colours_and_http_status(self):
+        entry = journal.parse_entry(json.dumps({"PRIORITY": "6", "MESSAGE": '1.2.3.4 "GET /x HTTP/1.1" 500 12 key=val'}))
+        styles = {str(span.style) for span in journal.render(entry).spans}
+        assert {"bold red", "magenta", "green"} <= styles
+
+    def test_filter_matches_text_case_insensitively_and_by_severity(self):
+        entry = journal.parse_entry(json.dumps({"PRIORITY": "6", "MESSAGE": "backup Done"}))
+        assert journal.passes(entry, journal.pattern_regex("done", False), 7)
+        assert not journal.passes(entry, journal.pattern_regex("nope", False), 7)
+        assert not journal.passes(entry, None, 4)
+        assert journal.pattern_regex("a.c", False).search("abc") is None
+        assert journal.pattern_regex("a.c", True).search("abc")
+        assert any("reverse" in str(span.style) for span in journal.render(entry, journal.pattern_regex("done", False)).spans)
+        assert journal.pattern_regex("(", True) is None and journal.regex_error("(") and not journal.regex_error("a+")
 
 
 class TestUnitFollow:
